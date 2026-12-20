@@ -4,6 +4,7 @@ import com.monertia.core.budget.CashflowBudgetEngine
 import com.monertia.core.credit.CreditEngine
 import com.monertia.core.ledger.LedgerEngine
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactBigOf
 import com.monertia.core.notification.PendingStatus
 import org.json.JSONArray
 import java.math.BigInteger
@@ -192,11 +193,11 @@ suspend fun MonertiaRepository.checkLedgerHealth(
             )
         }
         val origBuckets = orig.allocations.groupBy { it.funding to it.fixedCostId }
-            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
+            .mapValues { (_, list) -> list.sumExactBigOf { it.amountCents } }
         val refBuckets = refs.flatMap { it.allocations }.groupBy { it.funding to it.fixedCostId }
-            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
+            .mapValues { (_, list) -> list.sumExactBigOf { it.amountCents } }
         for ((bucket, amt) in refBuckets) {
-            val origAmt = origBuckets[bucket] ?: 0L
+            val origAmt = origBuckets[bucket] ?: BigInteger.ZERO
             if (amt > origAmt) {
                 addFinding(
                     categoryId = "CASH_REFUND",
@@ -380,9 +381,9 @@ suspend fun MonertiaRepository.checkLedgerHealth(
         if (tx.type != TxType.REPAYMENT || tx.status != TxStatus.POSTED || tx.historicalOnly) continue
         val creditLeg = tx.postings.firstOrNull { it.role == PostingRole.CREDIT_LEG }
         if (creditLeg == null || creditLeg.accountId !in creditAccountIds) continue
-        val activeSum = activeAllocsByTx[tx.id].orEmpty().sumOf { it.amountCents }
+        val activeSum = activeAllocsByTx[tx.id].orEmpty().sumExactBigOf { it.amountCents }
         if (tx.reversalOfTxId != null || tx.id in reversedRepaymentIds) {
-            if (activeSum != 0L) {
+            if (activeSum != BigInteger.ZERO) {
                 addFinding(
                     categoryId = "CREDIT",
                     code = "REVERSED_REPAYMENT_HAS_ACTIVE_ALLOCS",
@@ -392,7 +393,7 @@ suspend fun MonertiaRepository.checkLedgerHealth(
                     entityId = tx.id
                 )
             }
-        } else if (activeSum != tx.amountCents) {
+        } else if (activeSum != BigInteger.valueOf(tx.amountCents)) {
             addFinding(
                 categoryId = "CREDIT",
                 code = "REPAYMENT_ALLOC_SUM_MISMATCH",

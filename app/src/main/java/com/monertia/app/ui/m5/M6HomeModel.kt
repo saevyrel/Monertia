@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import com.monertia.app.data.DashboardState
 import com.monertia.app.data.M6_OPENING_DUE_PREFIX
 import com.monertia.app.data.TxListItem
@@ -410,7 +412,7 @@ fun m6EditableYuan(cents: Long): String {
 
 /** 当前全部现金账户合计（重新设置时的预填值，只读展示，不重算账务）。 */
 fun m6CurrentCashCents(state: DashboardState): Long =
-    state.accountViews.filter { it.kind.name == "CASH" && !it.archived }.sumOf { it.balanceCents }.coerceAtLeast(0L)
+    state.accountViews.filter { it.kind.name == "CASH" && !it.archived }.sumExactOf { it.balanceCents }.coerceAtLeast(0L)
 
 /** 当前周期剩余天数（含今天）；没有周期时默认 15 天。 */
 fun m6CurrentDays(state: DashboardState, todayEpochDay: Long): Int {

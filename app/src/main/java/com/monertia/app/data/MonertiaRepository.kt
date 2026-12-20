@@ -9,6 +9,7 @@ import com.monertia.core.credit.CreditRepaymentRule
 import com.monertia.core.ledger.LedgerEngine
 import com.monertia.core.ledger.Transactions
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import com.monertia.core.notification.*
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -486,8 +487,8 @@ class MonertiaRepository(
                     startEpochDay = day, endEpochDay = day + config.supportDays - 1, createdAt = now
                 )
             )
-            val cashTotal = CASH_NAMES.sumOf { config.cashBalances[it] ?: 0L }
-            val creditTotal = CREDIT_NAMES.sumOf { config.creditOutstanding[it] ?: 0L }
+            val cashTotal = CASH_NAMES.sumExactOf { config.cashBalances[it] ?: 0L }
+            val creditTotal = CREDIT_NAMES.sumExactOf { config.creditOutstanding[it] ?: 0L }
             require(config.emergencyInitialCents >= 0) { "应急资金不能为负" }
             require(config.emergencyTargetCents >= 0) { "应急资金目标不能为负" }
             // 初始化不能用“应急资金不得超过可支配资金”阻止用户建立账本：
@@ -1528,7 +1529,7 @@ class MonertiaRepository(
                         it.type == TxType.REFUND_CREDIT.name &&
                         it.status == TxStatus.POSTED.name
                 }
-                .sumOf { it.amountCents }
+                .sumExactOf { it.amountCents }
             val remainingToRefund = tx.amountCents - priorRefunds
             if (remainingToRefund > 0L) {
                 recordCreditRefundInTx(
@@ -1890,7 +1891,7 @@ class MonertiaRepository(
             // R12: 撤销曾恢复应急金的退款前，必须确认当前应急金余额足够扣回，避免 E < 0。
             val emergencyDeduct = allocations
                 .filter { it.funding == Funding.EMERGENCY && !current.type.startsWith("EXPENSE") }
-                .sumOf { it.amountCents }
+                .sumExactOf { it.amountCents }
             if (emergencyDeduct > 0L) {
                 val emgNow = loadAll().emergency.balanceAt(now)
                 require(emgNow >= emergencyDeduct) {
@@ -2523,7 +2524,7 @@ internal suspend fun loadAll(): LoadedData {
                 tx.status == TxStatus.POSTED &&
                     tx.source == TxSource.MANUAL &&
                     creditLegAccountId(tx) == accountId &&
-                    kotlin.math.abs(tx.occurredAt - occurredAt) <= 10 * 60_000L &&
+                    TimeX.withinMillis(tx.occurredAt, occurredAt, 10 * 60_000L) &&
                     merchantCompatible(merchant, tx.merchant)
             }
         return matches.singleOrNull()
@@ -2536,7 +2537,7 @@ internal suspend fun loadAll(): LoadedData {
      */
     private suspend fun effectiveCreditOccurredAt(accountId: Long, occurredAt: Long, now: Long): Long {
         val latest = db.snapshotDao().getAll().filter { it.accountId == accountId }.maxOfOrNull { it.asOf } ?: return occurredAt
-        return if (latest >= occurredAt) maxOf(occurredAt, latest + 1, now) else occurredAt
+        return if (latest >= occurredAt) maxOf(occurredAt, TimeX.plusClamped(latest, 1L), now) else occurredAt
     }
 
     /**
@@ -2606,7 +2607,7 @@ internal suspend fun loadAll(): LoadedData {
                                 it.type == TxType.REFUND_CREDIT.name &&
                                 it.status == TxStatus.POSTED.name
                         }
-                        .sumOf { it.amountCents }
+                        .sumExactOf { it.amountCents }
                     if (priorRefunds + amount > original.amountCents) return null
                     Transactions.refund(original, amount, takenAt, note = "通知自动退款", source = TxSource.AUTO)
                 } else {
@@ -2814,7 +2815,7 @@ internal suspend fun loadAll(): LoadedData {
             )
         }
         if (effective.refundOfTxId != null) {
-            val emergencyAmount = effective.allocations.filter { it.funding == Funding.EMERGENCY }.sumOf { it.amountCents }
+            val emergencyAmount = effective.allocations.filter { it.funding == Funding.EMERGENCY }.sumExactOf { it.amountCents }
             if (emergencyAmount > 0) {
                 db.emergencyDao().insertEvent(
                     EmergencyEventEntity(

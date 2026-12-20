@@ -2,6 +2,7 @@ package com.monertia.app.data.scan
 
 import java.time.LocalDate
 import java.time.YearMonth
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 data class PartRow(val index: Int, val day: LocalDate, val cents: Long, val fee: Long?, val paid: Boolean)
 data class PartDraft(
@@ -9,7 +10,7 @@ data class PartDraft(
     val fee: Long, val discount: Long?, val origin: String
 ) {
     val open get() = rows.filterNot { it.paid }
-    val remaining get() = open.sumOf { it.cents }
+    val remaining get() = open.sumExactOf { it.cents }
     // 只取合同属性。不把截图大小、标题、还款进度或用户修改过的名称当成新订单。
     val identity get() = scanDigest("$bill|$origin|$principal|$fee|${rows.size}|${rows.first().day}".toByteArray())
 }
@@ -64,7 +65,7 @@ internal object InstallmentScan {
         require(sorted.zipWithNext().all { (a,b) ->
             YearMonth.from(a.day).plusMonths(1) == YearMonth.from(b.day) && (a.paid || !b.paid)
         }) { "期次不连续或还款状态冲突，请核对原图。" }
-        val sum = sorted.sumOf { it.cents }
+        val sum = sorted.sumExactOf { it.cents }
         val fees = sorted.mapNotNull { it.fee }
         val feeHeader = head.firstOrNull {
             if (bill) it.contains(Regex("""分期.务费\d""")) else it.contains(Regex("""含.{0,2}息\d"""))
@@ -80,7 +81,7 @@ internal object InstallmentScan {
         }
         require(declared != null && declared == if (bill) principal else sum) { "分期总额与逐期金额不符，请核对本金和已含费用。" }
         val remainingIndex = head.indexOfFirst { it.contains("剩余应还") || it.contains("剩余待还") }
-        val remaining = sorted.filterNot { it.paid }.sumOf { it.cents }
+        val remaining = sorted.filterNot { it.paid }.sumExactOf { it.cents }
         if (remainingIndex >= 0) {
             val value = amount(head[remainingIndex]) ?: head.getOrNull(remainingIndex+1)?.let(::amount)
             require(value == remaining) { "剩余应还与未结清期次不符，暂不能关联。" }

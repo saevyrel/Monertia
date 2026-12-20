@@ -26,7 +26,8 @@ sealed interface ScanOcrOutcome {
         val pagesWithText: Int,
         val emptyImageCount: Int,
         val failedImageCount: Int,
-        val warnings: List<String> = emptyList()
+        val warnings: List<String> = emptyList(),
+        val batchPlan: ScanBatchPlan? = null
     ) : ScanOcrOutcome
 
     data class Failure(
@@ -34,6 +35,10 @@ sealed interface ScanOcrOutcome {
         val message: String
     ) : ScanOcrOutcome
 }
+
+/** A mixed batch is intentionally rejected because one review/import draft can represent one bill type. */
+internal fun ScanOcrOutcome.Success.mixedBatchMessage(): String =
+    "本次识别完成：已读取 ${pagesWithText}/${imageCount} 张图片，但选择内容包含不同账单类型，不能放进同一张月表。未导入任何账目，请按同一平台、同一类型重新选择。"
 
 /**
  * M6 本地截图识别引擎：
@@ -74,6 +79,7 @@ object ScanOcrEngine {
             withContext(Dispatchers.IO) {
                 val pages = mutableListOf<String>()
                 val routes = mutableListOf<ScreenshotRoute>()
+                val batchPages = mutableListOf<ScanBatchPage>()
                 var longImage: ScanMergeResult? = null
                 var recovered: ScanMergeResult? = null
                 var blankImages = 0
@@ -103,8 +109,24 @@ object ScanOcrEngine {
                             lines = recognizeBitmapLines(context, bitmap, ReadMode.DETAIL)
                         }
                         if (lines.isEmpty()) blankImages++ else pages.add(lines.joinToString("\n"))
-                        if (lines.isNotEmpty()) routes += ScanPageRouter.classify(pages.last(),
-                            if (uris.size == 1) scanDigest(bytes) else "")
+                        if (lines.isNotEmpty()) {
+                            val pageText = pages.last()
+                            val pageRoute = ScanPageRouter.classify(
+                                pageText,
+                                if (uris.size == 1) scanDigest(bytes) else ""
+                            )
+                            routes += pageRoute
+                            val pageSchedule = if (pageRoute.kind == ScreenshotKind.SCHEDULE ||
+                                pageRoute.kind == ScreenshotKind.SUMMARY
+                            ) runCatching {
+                                ScheduleMerger.mergeTexts(listOf(pageText), options)
+                            }.getOrNull() else null
+                            batchPages += ScanBatchPage(
+                                pageIndex = batchPages.size,
+                                route = pageRoute,
+                                schedule = pageSchedule
+                            )
+                        }
                         if (uris.size == 1 && routes.singleOrNull()?.kind == ScreenshotKind.SCHEDULE && bitmap.height > ScanTiling.DEFAULT_TILE_HEIGHT) {
                             val first = ScheduleMerger.mergeTexts(pages, options)
                             longImage = first
@@ -159,13 +181,21 @@ object ScanOcrEngine {
                         add("未识别到账单月份或金额；可重新选择更清晰的截图，或改用手填月份与金额。")
                     }
                 }
+                val batchPlan = ScanBatchPlanner.plan(
+                    pages = batchPages,
+                    imageCount = uris.size,
+                    pagesWithText = pages.size,
+                    emptyImageCount = blankImages,
+                    failedImageCount = failedImages
+                )
                 ScanOcrOutcome.Success(
                     merged = merged, route = route,
                     imageCount = uris.size,
                     pagesWithText = pages.size,
                     emptyImageCount = blankImages,
                     failedImageCount = failedImages,
-                    warnings = warnings
+                    warnings = warnings + batchPlan.warnings,
+                    batchPlan = batchPlan
                 )
             }
         } catch (c: CancellationException) {

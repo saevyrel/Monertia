@@ -2,6 +2,8 @@
 
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -159,7 +161,7 @@ private fun PlanBreakdown(b: BudgetSnapshot, state: DashboardState, ui: M5Ui) {
             M13Fact("总欠款", if (credit.state == CreditState.UNKNOWN) "待核对" else M5Format.yuan(credit.totals.debtCents)) { ui.go(M5Route.Credit) }
             if (credit.totals.overdueCents > 0) M13Fact("逾期", M5Format.yuan(credit.totals.overdueCents))
             M13Fact("未出账", M5Format.yuan(credit.totals.unbilledCents))
-            val instalments = credit.plans.filterNot { it.voided }.sumOf { it.outstandingCents }
+            val instalments = credit.plans.filterNot { it.voided }.sumExactOf { it.outstandingCents }
             if (instalments > 0) M13Fact("分期在还", M5Format.yuan(instalments))
             credit.products.forEach { p ->
                 val next = m5Dues(state).firstOrNull { it.productId == p.accountId }

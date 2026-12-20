@@ -10,7 +10,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.UUID
-import kotlin.math.abs
 
 private const val LAST_IMPORT = "statement.review.undo.v1"
 
@@ -75,7 +74,7 @@ internal class StatementMatches(
         val result = mutableListOf<StatementDifference>()
         for (slot in bucket - 1..bucket + 1) {
             for (tx in cashTimes[slot].orEmpty()) {
-                if (tx.type != type || abs(tx.occurredAt - row.occurredAt) > 120_000L) continue
+                if (tx.type != type || !TimeX.withinMillis(tx.occurredAt, row.occurredAt, 120_000L)) continue
                 val differentAccount = tx.postings.none { it.accountId == account }
                 val amountChanged = tx.amountCents != row.amountCents
                 if (!amountChanged && !differentAccount) continue
@@ -89,7 +88,7 @@ internal class StatementMatches(
             }
             for (p in pendingTimes[slot].orEmpty()) {
                 if (p.directionHint != row.direction.name || p.knownAmountCents == row.amountCents ||
-                    abs(p.occurredAt - row.occurredAt) > 180_000L) continue
+                    !TimeX.withinMillis(p.occurredAt, row.occurredAt, 180_000L)) continue
                 val notice = byNotice[p.notificationId]
                 val name = listOfNotNull(p.counterparty, notice?.parseMerchant, notice?.parseCounterparty)
                     .firstOrNull { merchantKey(it) in names } ?: continue
@@ -97,7 +96,7 @@ internal class StatementMatches(
                     if (p.knownAmountCents == null) "同商户，待补金额" else "同商户，金额不同", name, true)
             }
         }
-        return result.sortedBy { abs(it.at - row.occurredAt) }
+        return result.sortedBy { TimeX.distanceSaturated(it.at, row.occurredAt) }
     }
 
     fun find(row: StatementRow, account: Long): List<ImportCandidate> {
@@ -105,7 +104,7 @@ internal class StatementMatches(
         val matches = mutableListOf<ImportCandidate>()
         for (tx in posted[row.amountCents].orEmpty()) {
             if (tx.type != type || tx.postings.none { it.accountId == account } ||
-                abs(tx.occurredAt - row.occurredAt) > 120_000L) continue
+                !TimeX.withinMillis(tx.occurredAt, row.occurredAt, 120_000L)) continue
             val source = when (tx.source) {
                 TxSource.MANUAL -> "手记"
                 TxSource.IMPORT -> "其他已导入记录"
@@ -116,14 +115,14 @@ internal class StatementMatches(
                 listOfNotNull(source, "银行短信".takeIf { tx.id in smsTx }, tx.channel, tx.merchant).filter { it.isNotBlank() }.joinToString(" · "))
         }
         for (event in open[row.amountCents].orEmpty()) {
-            if (event.directionHint != row.direction.name || abs(event.occurredAt - row.occurredAt) > 180_000L) continue
+            if (event.directionHint != row.direction.name || !TimeX.withinMillis(event.occurredAt, row.occurredAt, 180_000L)) continue
             val label = if (byNotice[event.notificationId]?.evidenceType == EvidenceType.BANK_SMS.name) "银行短信"
                 else NotificationPlatform.resolve(event.sourcePackage)?.label
                 ?: if (event.sourcePackage == "sms" || event.sourcePackage.all { it.isDigit() }) "短信" else "通知"
             matches += ImportCandidate(event.id, true, event.occurredAt,
                 listOfNotNull("待确认", label, event.counterparty).joinToString(" · "))
         }
-        return matches.sortedBy { abs(it.at - row.occurredAt) }
+        return matches.sortedBy { TimeX.distanceSaturated(it.at, row.occurredAt) }
     }
 }
 

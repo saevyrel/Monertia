@@ -3,6 +3,7 @@ package com.monertia.app.data.scan
 import androidx.room.withTransaction
 import com.monertia.app.data.*
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -48,8 +49,8 @@ internal suspend fun MonertiaRepository.detailLinks() = db.appMetaDao().getAll()
 internal data class DetailReview(val account: Long, val name: String, val plan: Long,
     val period: Long, val draft: MonthlyDetail, val evidence: List<String>,
     val revisions: List<String>, val pending: DetailLink?, val credits: List<PeriodCredit>) {
-    val refunded get() = credits.filter { it.kind == DetailCredit.REFUND }.sumOf { it.amount }
-    val paid get() = credits.filter { it.kind == DetailCredit.PAYMENT }.sumOf { it.amount }
+    val refunded get() = credits.filter { it.kind == DetailCredit.REFUND }.sumExactOf { it.amount }
+    val paid get() = credits.filter { it.kind == DetailCredit.PAYMENT }.sumExactOf { it.amount }
     val outstanding get() = draft.gross - refunded - paid
 }
 
@@ -77,7 +78,7 @@ private suspend fun MonertiaRepository.periodCredits(account: Long, period: Long
         require(a.kind == RepaymentAllocationKind.PERIOD.name) { "还款分配类型异常。" }
         append(DetailCredit.PAYMENT,a.id,a.txId,a.amountCents)
     }
-    require(entries.filter { it.kind == DetailCredit.PAYMENT }.sumOf { it.amount } == paid) {
+        require(entries.filter { it.kind == DetailCredit.PAYMENT }.sumExactOf { it.amount } == paid) {
         "本期已还金额与有效分配不一致。"
     }
     return entries.sortedWith(compareBy({ it.kind },{ it.record }))
@@ -107,7 +108,7 @@ private suspend fun MonertiaRepository.checkDetail(id: Long, draft: MonthlyDetai
     require(p.includedInBillId == null) { "该期已并入账单，请在原账单核对。" }
     require(p.totalDueCents == draft.gross) { "原始应还与消费及分期合计不符，请核对退款前金额。" }
     val credits = periodCredits(id,p.id,p.paidCents)
-    require(credits.sumOf { it.amount } <= draft.gross) { "还款与退款超过原始应还。" }
+    require(credits.sumExactOf { it.amount } <= draft.gross) { "还款与退款超过原始应还。" }
     val available = credits.toMutableList()
     val links = savedInstallments().filter { it.link.plan == plan.id && it.link.parts.any { row -> row.period == p.id } }
     val remaining = draft.rows.toMutableList()

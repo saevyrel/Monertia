@@ -5,6 +5,7 @@ import com.monertia.core.model.CreditProductState
 import com.monertia.core.model.CreditRecordStatus
 import com.monertia.core.model.InstallmentPlanStatus
 import com.monertia.core.model.InstallmentPeriodStatus
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import com.monertia.core.model.RepaymentAllocationKind
 import java.time.LocalDate
 import java.time.YearMonth
@@ -212,7 +213,7 @@ object ScanStateMapping {
             val firstBlocked = sorted.firstOrNull { !it.canCorrect }
             otherMonths[month] = ScanExistingMonth(
                 periodKey = month,
-                amountCents = sorted.sumOf { it.outstandingCents },
+                amountCents = sorted.sumExactOf { it.outstandingCents },
                 sourceCount = sorted.size,
                 sourceLabel = labels.joinToString(" + "),
                 dueDays = dueDays,

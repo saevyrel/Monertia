@@ -69,10 +69,10 @@ internal fun LockCheckPanel(status: M6NotificationDiagnostics.Status) {
         running = false
         sources = LockCheck.sources(context)
         feedback = when {
-            seen -> "测试通知可见。若预算仍不显示，请检查锁屏隐私和持续通知限制。"
+            seen -> "测试通知可见。若通知栏中的预算常驻通知正常而锁屏卡片不显示，可能是 OriginOS 的持续通知限制；发生财务变动时仍会发送普通通知。"
             status.lockscreenBlocked -> "预算频道禁止了锁屏显示，请到频道设置调整。"
             status.dndActive -> "当前开启了勿扰模式，请检查勿扰与锁屏设置。"
-            else -> "请检查系统的锁屏通知、预算频道和静默通知。测试不会修改这些设置。"
+            else -> "请检查系统的锁屏通知和预算频道。OriginOS 可能隐藏常驻通知的锁屏卡片，测试不会修改系统限制；通知栏常驻状态仍保留，财务变动普通通知仍需保持通知权限开启。"
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).background(c.softSurface, RoundedCornerShape(18.dp)).padding(15.dp),

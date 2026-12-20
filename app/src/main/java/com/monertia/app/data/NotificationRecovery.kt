@@ -4,7 +4,6 @@ import androidx.room.withTransaction
 import com.monertia.app.data.db.*
 import com.monertia.core.model.*
 import com.monertia.core.notification.*
-import kotlin.math.abs
 
 /** 预览只保留展示字段和投递摘要。提交必须重新从系统取得同一条通知。 */
 internal data class RecoveryRow(
@@ -26,7 +25,8 @@ private const val STALE = "通知或账本已变化，请重新扫描后核对"
 internal suspend fun NotificationDao.paymentReplay(n: CapturedNotification, parsed: ParsedNotification): NotificationRecordEntity? {
     if (n.source != CaptureSource.NOTIFICATION || n.postTime <= 0) return null
     return samePayment(n.packageName, parsed.externalId ?: return null, parsed.directionHint.name,
-        parsed.currency, parsed.amountCents ?: return null, n.postTime - 86_400_000L, n.postTime + 86_400_000L)
+        parsed.currency, parsed.amountCents ?: return null,
+        TimeX.minusClamped(n.postTime, 86_400_000L), TimeX.plusClamped(n.postTime, 86_400_000L))
 }
 
 private suspend fun MonertiaDatabase.alreadyCaptured(n: CapturedNotification, parsed: ParsedNotification): Boolean {
@@ -63,7 +63,7 @@ private suspend fun MonertiaDatabase.recoveryRow(
     if (amount != null && amount > 0 && parsed.evidenceType !in setOf(
             EvidenceType.SELF_TRANSFER_NOTICE, EvidenceType.TRANSFER_PENDING, EvidenceType.RED_PACKET)) {
         val accounts = accountDao().getAll().associate { it.id to it.name }
-        for (tx in transactionDao().recoveryCandidates(amount, n.postTime - 120_000, n.postTime + 120_000)) {
+        for (tx in transactionDao().recoveryCandidates(amount, TimeX.minusClamped(n.postTime, 120_000L), TimeX.plusClamped(n.postTime, 120_000L))) {
             if (tx.currency != parsed.currency || tx.historicalOnly) continue
             val compatible = if (parsed.directionHint == DirectionHint.REFUND)
                 tx.type in setOf("REFUND_CASH", "REFUND_CREDIT") else tx.type == type?.name
@@ -74,7 +74,7 @@ private suspend fun MonertiaDatabase.recoveryRow(
         }
         // 只给普通收支待确认补同额凭证，保留信用产品、转账、退款等专用确认流程。
         if (type == TxType.EXPENSE_CASH || type == TxType.INCOME) {
-            for (p in pendingDao().recoveryCandidates(amount, n.postTime - 180_000, n.postTime + 180_000)) {
+            for (p in pendingDao().recoveryCandidates(amount, TimeX.minusClamped(n.postTime, 180_000L), TimeX.plusClamped(n.postTime, 180_000L))) {
                 if (p.resolvedTxId != null || p.relatedTxId != null || p.status in setOf("DISMISSED", "EXPIRED", "CONFIRMED") ||
                     p.kind !in setOf("AMBIGUOUS_MATCH", "AMOUNT_MISSING_PAYMENT", "AMOUNT_MISSING_INCOME", "SUSPECTED_DUPLICATE") ||
                     (p.expiresAt != null && p.expiresAt <= now) || p.directionHint != parsed.directionHint.name) continue
@@ -89,7 +89,7 @@ private suspend fun MonertiaDatabase.recoveryRow(
     }
     return RecoveryRow(NotificationIdentity.deliveryKey(n), source, n.postTime, amount,
         listOfNotNull(label, parsed.merchant ?: parsed.counterparty).joinToString(" · "),
-        matches.sortedBy { abs(it.at - n.postTime) })
+        matches.sortedBy { TimeX.distanceSaturated(it.at, n.postTime) })
 }
 
 private fun ParsedNotification.recoverable() =

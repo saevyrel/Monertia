@@ -1,5 +1,6 @@
 package com.monertia.core.credit
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -131,7 +132,7 @@ object MonthlyCreditSchedule {
             MonthlyScheduleItem(
                 periodKey = periodKey(due),
                 dueEpochDay = due,
-                amountCents = rows.sumOf { it.second },
+                amountCents = rows.sumExactOf { it.second },
                 sourceTxIds = rows.map { it.first }
             )
         }

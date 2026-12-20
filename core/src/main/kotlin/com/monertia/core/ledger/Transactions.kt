@@ -1,6 +1,7 @@
 package com.monertia.core.ledger
 
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 /** 交易构造：只负责生成结构正确的 postings/allocations，不写库、不改变状态。 */
 object Transactions {
@@ -224,10 +225,10 @@ object Transactions {
 
     private fun scaleAllocations(original: List<Allocation>, target: Long): List<Allocation> {
         if (original.isEmpty()) return listOf(Allocation(funding = Funding.DAILY, amountCents = target))
-        if (original.sumOf { it.amountCents } == target) {
+        if (original.sumExactOf { it.amountCents } == target) {
             return original.map { it.copy(id = 0, txId = 0) }
         }
-        val total = original.sumOf { it.amountCents }
+        val total = original.sumExactOf { it.amountCents }
         require(total > 0)
         require(target in 1..total && original.all { it.amountCents >= 0 })
         // 按剩余可退资金同比例分配。乘积可能超过 Long，尾差优先日常且不超过每项余额。
@@ -235,7 +236,7 @@ object Transactions {
             val share = it.amountCents.toBigInteger() * target.toBigInteger() / total.toBigInteger()
             it.copy(id = 0, txId = 0, amountCents = share.toLong())
         }.toMutableList()
-        var remainder = target - scaled.sumOf { it.amountCents }
+        var remainder = target - scaled.sumExactOf { it.amountCents }
         for (index in original.indices.sortedBy { original[it].funding != Funding.DAILY }) {
             if (remainder == 0L) break
             val add = minOf(remainder, original[index].amountCents - scaled[index].amountCents)
@@ -249,16 +250,16 @@ object Transactions {
 
 /** 资金分配校验/守恒辅助。 */
 object Allocations {
-    fun total(allocations: List<Allocation>): Long = allocations.sumOf { it.amountCents }
+    fun total(allocations: List<Allocation>): Long = allocations.sumExactOf { it.amountCents }
 
     fun daily(allocations: List<Allocation>): Long =
-        allocations.filter { it.funding == Funding.DAILY }.sumOf { it.amountCents }
+        allocations.filter { it.funding == Funding.DAILY }.sumExactOf { it.amountCents }
 
     fun emergency(allocations: List<Allocation>): Long =
-        allocations.filter { it.funding == Funding.EMERGENCY }.sumOf { it.amountCents }
+        allocations.filter { it.funding == Funding.EMERGENCY }.sumExactOf { it.amountCents }
 
     fun reserve(allocations: List<Allocation>): Long =
-        allocations.filter { it.funding == Funding.FIXED_RESERVE }.sumOf { it.amountCents }
+        allocations.filter { it.funding == Funding.FIXED_RESERVE }.sumExactOf { it.amountCents }
 
     fun validateSum(amountCents: Long, allocations: List<Allocation>): Boolean {
         var remaining = amountCents

@@ -1,6 +1,7 @@
 package com.monertia.core.insights
 
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import java.time.*
 import java.time.temporal.ChronoUnit
 
@@ -171,8 +172,8 @@ class Insights(val window: Window, val metric: Metric, facts: List<Fact>, val no
     } else cells
     // A missing category in a period with actual records contributes zero to the change.
     val mainShift: Pair<String,Long>? = if (previous.rows.isEmpty() || total.rows.isEmpty()) null else run {
-        val before = previous.rows.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.value(metric) } }
-        val after = total.rows.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.value(metric) } }
+        val before = previous.rows.groupBy { it.category }.mapValues { e -> e.value.sumExactOf { it.value(metric) } }
+        val after = total.rows.groupBy { it.category }.mapValues { e -> e.value.sumExactOf { it.value(metric) } }
         (before.keys + after.keys).map { key -> key to ((after[key] ?: 0L)-(before[key] ?: 0L)) }
             .filter { it.second!=0L }.maxByOrNull { kotlin.math.abs(it.second) }
     }

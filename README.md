@@ -22,8 +22,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/saevyrel/Monertia/releases/tag/v0.13.8">
-    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-v0.13.8-253369?style=for-the-badge&logo=github" alt="下载 v0.13.8" />
+  <a href="https://github.com/saevyrel/Monertia/releases/tag/v0.13.9">
+    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-v0.13.9-253369?style=for-the-badge&logo=github" alt="下载 v0.13.9" />
   </a>
 </p>
 
@@ -53,29 +53,29 @@
 </table>
 
 <p align="center">
-  <img src="assets/screenshots/notifications.png" alt="常驻预算通知与即时记账回执" width="560" /><br/>
-  <sub><b>通知栏常驻与即时回执</b> · 实时显示今日额度进度，入账后给出可点按核对的回执</sub>
+  <img src="assets/screenshots/notifications.png" alt="预算常驻通知与财务变动普通通知" width="560" /><br/>
+  <sub><b>预算常驻与财务变动通知</b> · 常驻通知实时显示额度进度，发生钱财变动时另发可点按核对的普通通知</sub>
 </p>
 
 <sub>演示界面使用虚构数据。</sub>
 
 ## 核心功能
 
-- **付款自动记账**：识别微信、支付宝、银行动账通知与可选短信，入账后发一条低打扰回执，点按即可核对或撤销。
-- **常驻通知与锁屏保护**：通知栏静默显示今日额度进度，锁屏默认隐藏具体金额。
+- **付款自动记账**：识别微信、支付宝、银行动账通知与可选短信，入账后发一条普通财务通知，点按即可核对或撤销。
+- **常驻通知与锁屏提醒**：预算状态会一直保留在通知栏，方便随时查看。部分 OriginOS 版本不会把这类常驻通知放到锁屏卡片里，这是系统显示规则。发生消费、收入、退款或还款时，Monertia 会另外发送一条普通通知作为锁屏提醒，金额仍按隐私设置处理。
 - **三个桌面小组件**：把「今日」「预计可用」「近期应还」摆在桌面，不打开应用也能掌握近况。
 - **动态预算**：随剩余资金、天数、固定支出、应急金和还款实时重算每天的参考额度。
-- **账单与截图导入**：支持导入微信、支付宝账单，也支持用内置模型离线识别账单截图。
+- **账单与截图导入**：支持导入微信、支付宝账单，也支持用内置模型离线识别账单截图。多张截图会先按平台和账单类型整理，能识别美团月付“全部待还”页面中的月份、金额和还款日，并在确认前提示重复项和金额冲突。
 - **核对与加密备份**：提供账户对账、账本健康检查，以及可设口令的 `.mnbackup` 加密备份。
 
 ## 下载与安装
 
-统一通过 **[GitHub Releases · v0.13.8](https://github.com/saevyrel/Monertia/releases/tag/v0.13.8)** 获取正式签名 APK（支持 **Android 8.0 及以上**）。
+统一通过 **[GitHub Releases · v0.13.9](https://github.com/saevyrel/Monertia/releases/tag/v0.13.9)** 获取正式签名 APK（支持 **Android 8.0 及以上**）。
 
 | 安装包 | 怎么选 |
 | :--- | :--- |
-| `Monertia-0.13.8-arm64-release.apk` | **推荐**，适用于绝大多数现代 Android 手机（体积更小） |
-| `Monertia-0.13.8-universal-release.apk` | 兼容所有主流处理器架构（老机型或模拟器） |
+| `Monertia-0.13.9-arm64-release.apk` | **推荐**，适用于绝大多数现代 Android 手机（体积更小） |
+| `Monertia-0.13.9-universal-release.apk` | 兼容所有主流处理器架构（老机型或模拟器） |
 | `SHA256SUMS.txt` | SHA-256 文件校验清单 |
 
 <details>

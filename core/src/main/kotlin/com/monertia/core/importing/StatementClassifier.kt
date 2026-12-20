@@ -5,6 +5,8 @@
  */
 package com.monertia.core.importing
 
+import com.monertia.core.model.TimeX
+
 /** 账单「收/支」列（或自导出「类型」）的原始语义。 */
 internal enum class RawDirection { EXPENSE, INCOME, NONE, UNKNOWN }
 
@@ -246,5 +248,5 @@ internal object StatementClassifier {
 
     /** 退款配对窗口：一周内（沿用上游 coversRefund）。 */
     fun withinRefundWindow(leftMillis: Long, rightMillis: Long): Boolean =
-        kotlin.math.abs(leftMillis - rightMillis) <= SEVEN_DAYS_MS
+        TimeX.withinMillis(leftMillis, rightMillis, SEVEN_DAYS_MS)
 }

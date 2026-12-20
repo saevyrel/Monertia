@@ -154,7 +154,7 @@ object CreditEngine {
                 val contribution = (tx.amountCents - tx.prepaidAppliedCents).coerceAtLeast(0)
                 val rawRefunded = refundsByOriginalRaw[tx.id].orEmpty()
                     .filter { it.occurredAt > snapAfter }
-                    .sumOf { it.amountCents }
+                    .sumExactOf { it.amountCents }
                 val refunded = rawRefunded.coerceAtMost(contribution)
                 val remaining = (contribution - refunded).coerceAtLeast(0)
                 if (rawRefunded > contribution) {
@@ -185,7 +185,7 @@ object CreditEngine {
                 val linkedItemIds = linkedItems.map { it.id }
                 val activeAlloc = productAllocations.filter {
                     it.kind == RepaymentAllocationKind.BILL && it.billId == bill.id
-                }.sumOf { it.amountCents }
+                }.sumExactOf { it.amountCents }
                 if (adj > bill.billAmountCents) productErrors.add("账单 ${bill.id} 退款调整超过原金额")
                 CreditBillState(
                     bill = bill,
@@ -213,7 +213,7 @@ object CreditEngine {
                 if (plan.totalDueCents != plan.principalCents + plan.feeTotalCents - plan.prepaidAppliedCents) {
                     productErrors.add("计划 ${plan.id} 原始金额公式不一致")
                 }
-                if (planPeriods.sumOf { it.totalDueCents } != plan.totalDueCents) {
+                if (planPeriods.sumExactOf { it.totalDueCents } != plan.totalDueCents) {
                     productErrors.add("计划 ${plan.id} 期次合计不等于 totalDue")
                 }
                 if (planPeriods.size != plan.totalPeriods) {
@@ -252,8 +252,8 @@ object CreditEngine {
                         needsReview = needsReview
                     )
                 }
-                val paid = periodStates.sumOf { it.paidCents }
-                val outstanding = periodStates.sumOf {
+                val paid = periodStates.sumExactOf { it.paidCents }
+                val outstanding = periodStates.sumExactOf {
                     if (it.period.status == InstallmentPeriodStatus.VOIDED) 0L
                     else (it.effectiveDueCents - it.paidCents).coerceAtLeast(0)
                 }
@@ -265,7 +265,7 @@ object CreditEngine {
                     paidCents = paid,
                     outstandingCents = outstanding,
                     activeRefundAdjustmentsCents = planAdj,
-                    activeFeeLinksCents = feeLinks.sumOf { it.amountCents },
+                    activeFeeLinksCents = feeLinks.sumExactOf { it.amountCents },
                     activeFeeLinkTxIds = feeLinks.map { it.txId },
                     voided = voided,
                     needsReview = periodStates.any { it.needsReview },

@@ -7,6 +7,7 @@ import com.monertia.app.data.db.AppMetaEntity
 import com.monertia.app.data.db.AuditEventEntity
 import com.monertia.core.credit.CreditEngine
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
@@ -217,7 +218,7 @@ internal suspend fun MonertiaRepository.m6FindingsFor(
         for (ps in product.plans) {
             if (!ps.needsReview) continue
             val reviewPeriods = ps.periods.filter { it.needsReview }
-            val reviewCents = reviewPeriods.sumOf { it.outstandingCents }
+            val reviewCents = reviewPeriods.sumExactOf { it.outstandingCents }
             val id = "legacy:review:$pid:${ps.plan.id}"
             if (id in kept) continue
             out += LegacyReviewFinding(
@@ -329,22 +330,22 @@ suspend fun MonertiaRepository.legacyReview(
             error?.let { append(" · $it") }
         }
         LegacyReviewResult(productId,now,backup,error,findings,
-            debtCents = products.sumOf { it.debtCents },
-            unbilledCents = products.sumOf { it.unbilledCents },
-            obligationCents = products.sumOf { it.obligationCents },
-            currentDueCents = products.sumOf { it.qRawCents },
-            deltaCents = products.sumOf { it.deltaCents },
+            debtCents = products.sumExactOf { it.debtCents },
+            unbilledCents = products.sumExactOf { it.unbilledCents },
+            obligationCents = products.sumExactOf { it.obligationCents },
+            currentDueCents = products.sumExactOf { it.qRawCents },
+            deltaCents = products.sumExactOf { it.deltaCents },
             summary = summary, products = products, reviewable = reviewable,
-            calendarMonthDueCents = products.sumOf { it.legacyCalendarMonthDue(month) })
+            calendarMonthDueCents = products.sumExactOf { it.legacyCalendarMonthDue(month) })
     }
 }
 
 internal fun CreditProductState.legacyCalendarMonthDue(month: YearMonth): Long {
     fun inMonth(day: Long) = YearMonth.from(LocalDate.ofEpochDay(day)) == month
     val billDue = bills.filter { it.bill.status != CreditBillStatus.VOIDED && inMonth(it.bill.dueDate) }
-        .sumOf { it.outstandingCents }
+        .sumExactOf { it.outstandingCents }
     val periodDue = periods.filter { !it.includedInBill && !it.needsReview &&
-        it.period.status != InstallmentPeriodStatus.VOIDED && inMonth(it.period.dueDate) }.sumOf { it.outstandingCents }
+        it.period.status != InstallmentPeriodStatus.VOIDED && inMonth(it.period.dueDate) }.sumExactOf { it.outstandingCents }
     return Math.addExact(billDue,periodDue)
 }
 
@@ -393,10 +394,10 @@ private suspend fun MonertiaRepository.applyLegacyFindingInTx(
             findingId = findingId, action = action,
             applied = applied, alreadyApplied = alreadyApplied, message = message,
             correction = correction,
-            debtAfterCents = products.sumOf { it.debtCents },
-            unbilledAfterCents = products.sumOf { it.unbilledCents },
-            obligationAfterCents = products.sumOf { it.obligationCents },
-            deltaAfterCents = products.sumOf { it.deltaCents }
+            debtAfterCents = products.sumExactOf { it.debtCents },
+            unbilledAfterCents = products.sumExactOf { it.unbilledCents },
+            obligationAfterCents = products.sumExactOf { it.obligationCents },
+            deltaAfterCents = products.sumExactOf { it.deltaCents }
         )
     }
 

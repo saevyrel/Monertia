@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import com.monertia.app.data.CreditCorrectionAction
 import com.monertia.app.data.CreditCorrectionPreview
 import com.monertia.app.data.CreditCorrectionRef
@@ -425,9 +427,9 @@ fun m6FutureBillSummary(
         val d = LocalDate.ofEpochDay(it.dueEpochDay)
         YearMonth.of(d.year, d.monthValue)
     }.toSortedMap().map { (ym, group) ->
-        M6MonthBill(year = ym.year, month = ym.monthValue, totalCents = group.sumOf { it.amountCents }, lines = group)
+        M6MonthBill(year = ym.year, month = ym.monthValue, totalCents = group.sumExactOf { it.amountCents }, lines = group)
     }
-    val total = months.sumOf { it.totalCents }
+    val total = months.sumExactOf { it.totalCents }
     return M6BillSummary(
         months = months,
         totalCents = total,
@@ -565,7 +567,7 @@ fun m6NextDue(
     }
     return M6NextDue(
         dueEpochDay = earliest,
-        amountCents = same.sumOf { it.amountCents },
+        amountCents = same.sumExactOf { it.amountCents },
         overdue = same.any { it.overdue },
         kind = kind
     )
@@ -577,11 +579,11 @@ fun m6KnownDueThisMonthCents(product: CreditProductState, todayEpochDay: Long): 
     val bills = product.bills.filter {
         it.bill.status != CreditBillStatus.VOIDED && it.outstandingCents > 0L &&
             YearMonth.from(LocalDate.ofEpochDay(it.bill.dueDate)) == ym
-    }.sumOf { it.outstandingCents }
+    }.sumExactOf { it.outstandingCents }
     val periods = product.periods.filter {
         it.period.status != InstallmentPeriodStatus.VOIDED && !it.includedInBill && it.outstandingCents > 0L &&
             !it.needsReview && YearMonth.from(LocalDate.ofEpochDay(it.period.dueDate)) == ym
-    }.sumOf { it.outstandingCents }
+    }.sumExactOf { it.outstandingCents }
     return bills + periods
 }
 
@@ -720,11 +722,11 @@ data class M6CreditSummary(
 fun m6CreditSummary(credit: CreditEngineResult?, todayEpochDay: Long): M6CreditSummary {
     val products = credit?.products.orEmpty()
     return M6CreditSummary(
-        totalDebtCents = credit?.totals?.debtCents ?: products.sumOf { it.debtCents },
-        knownDueThisMonthCents = products.sumOf { m6KnownDueThisMonthCents(it, todayEpochDay) },
-        overdueCents = credit?.totals?.overdueCents ?: products.sumOf { it.overdueCents },
-        unbilledCents = credit?.totals?.unbilledCents ?: products.sumOf { it.unbilledCents },
-        unallocatedCents = credit?.totals?.unallocatedCents ?: products.sumOf { it.unallocatedCents },
+        totalDebtCents = credit?.totals?.debtCents ?: products.sumExactOf { it.debtCents },
+        knownDueThisMonthCents = products.sumExactOf { m6KnownDueThisMonthCents(it, todayEpochDay) },
+        overdueCents = credit?.totals?.overdueCents ?: products.sumExactOf { it.overdueCents },
+        unbilledCents = credit?.totals?.unbilledCents ?: products.sumExactOf { it.unbilledCents },
+        unallocatedCents = credit?.totals?.unallocatedCents ?: products.sumExactOf { it.unallocatedCents },
         productCount = products.size
     )
 }

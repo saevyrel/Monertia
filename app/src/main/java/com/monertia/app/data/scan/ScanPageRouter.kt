@@ -45,7 +45,10 @@ internal object ScanPageRouter {
         val hints = buildList {
             if (has("京东白条","白条账单","白条")) add(ScanProductHint.JD_BAITIAO)
             if (has("花呗") || has("全部待还") && has("淘宝") && has("猫交易") && has("还款日")) add(ScanProductHint.HUABEI)
-            if (has("美团月付","月付账单","月付分期")) add(ScanProductHint.MEITUAN)
+            // Meituan's "全部待还" overview often omits the product name. The paired labels
+            // "待计入账单" + "分期待还" are stable in that layout and avoid guessing from a bare amount.
+            if (has("美团月付","月付账单","月付分期") ||
+                has("待计入账单","分期待还")) add(ScanProductHint.MEITUAN)
         }
         val hint = hints.singleOrNull()
         val platform = hint?.displayName ?: when {

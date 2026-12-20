@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -181,7 +183,7 @@ private fun MonthlyEditor(
             if (overviewError) M13Fact("读取预计账单失败","重试",first = true) { retry++ }
             if (predicted.isNotEmpty()) {
                 val next = predicted.minBy { it.dueEpochDay }
-                M13Fact("预计待还",M5Format.yuan(predicted.sumOf { it.amountCents }),
+                M13Fact("预计待还",M5Format.yuan(predicted.sumExactOf { it.amountCents }),
                     "已保存规则 · 最近 ${LocalDate.ofEpochDay(next.dueEpochDay)} 还 ${M5Format.yuan(next.amountCents)}",
                     first = true) { ui.go(M5Route.Unbilled(id)) }
             }
@@ -192,7 +194,7 @@ private fun MonthlyEditor(
                 ui.sheet.showForm("账户名称与类型") { close -> M6CreditBasicsSheet(id,repo,scope,ui,close) }
             }
             M13Fact("产品详情") { ui.go(M5Route.Product(id)) }
-            M13Fact("分期计划",M5Format.yuan(product.plans.sumOf { it.separateBalance() })) {
+            M13Fact("分期计划",M5Format.yuan(product.plans.sumExactOf { it.separateBalance() })) {
                 ui.go(M5Route.CreditInstallments(id))
             }
             M13Fact("纠正错账",if (product.deltaCents != 0L) M5Format.signedMoney(product.deltaCents) else "") {
@@ -311,7 +313,7 @@ internal fun M6BillCorrectSheet(
         M13Group {
             val payments = product.activeAllocations.filter { it.billId == billId }.groupBy { it.txId }
             payments.entries.forEachIndexed { i, (tx, rows) ->
-                M13Fact("#$tx ${product.name}还款",M5Format.yuan(rows.sumOf { it.amountCents }),
+                M13Fact("#$tx ${product.name}还款",M5Format.yuan(rows.sumExactOf { it.amountCents }),
                     M5Format.dateTimeShort(rows.maxOf { it.allocatedAt }),first = i == 0) {
                     if (!busy) { close(); ui.go(M5Route.TxDetail(tx)) }
                 }

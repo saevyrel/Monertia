@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import com.monertia.app.ui.m5.*
 import com.monertia.app.data.*
 
@@ -869,8 +871,8 @@ internal fun M5ImportScreen(
                                             }
                                             M13Fact("重复 / 待选账户", "${pv.duplicateCount} / ${pv.needAccountCount}")
                                             if (missing.isNotEmpty()) {
-                                                val expense = missing.filter { it.row.direction == StatementDirection.EXPENSE }.sumOf { it.row.amountCents }
-                                                val income = missing.filter { it.row.direction == StatementDirection.INCOME }.sumOf { it.row.amountCents }
+                                                val expense = missing.filter { it.row.direction == StatementDirection.EXPENSE }.sumExactOf { it.row.amountCents }
+                                                val income = missing.filter { it.row.direction == StatementDirection.INCOME }.sumExactOf { it.row.amountCents }
                                                 M13TaskRow("只勾选疑似漏记", "支出 ${M5Format.yuan(expense)} · 收入 ${M5Format.yuan(income)}\n清除其他选择") {
                                                     if (!busy) {
                                                         decisions = emptyMap()

@@ -17,6 +17,140 @@ class ScanAnalysisTest {
 
     private val options = ScanParseOptions(anchorYear = 2026, anchorMonth = 12)
 
+    @Test
+    fun mixedScreenshotBatchIsRejectedWithActionableWarning() {
+        val route = ScanPageRouter.routeBatch(
+            listOf(
+                ScreenshotRoute(ScreenshotKind.SCHEDULE, "花呗", hint = ScanProductHint.HUABEI),
+                ScreenshotRoute(ScreenshotKind.DETAIL, "花呗", hint = ScanProductHint.HUABEI),
+                ScreenshotRoute(ScreenshotKind.BILL_PLAN, "美团月付", hint = ScanProductHint.MEITUAN),
+                ScreenshotRoute(ScreenshotKind.CASH, "微信支付")
+            )
+        )
+        assertEquals(ScreenshotKind.UNKNOWN, route.kind)
+        assertTrue(route.warning.orEmpty().isNotBlank())
+    }
+
+    @Test
+    fun meituanMonthlyPayAllDueLayoutIsRecognizedAsMonthlyBill() {
+        // Sanitized OCR fixture for the "全部待还" overview. The app name is not present in this layout,
+        // so the combination of "待计入账单" and "分期待还" identifies Meituan Monthly Pay.
+        val text = """
+            全部待还
+            全部待还（元）
+            191.34
+            待计入账单（元）
+            0.00
+            暂无需还款，消费后才计入账单
+            2025年11月账单
+            123.45
+            还款日12月3日
+            2025年12月账单
+            67.89
+            还款日1月3日
+            分期待还
+        """.trimIndent()
+
+        val route = ScanPageRouter.classify(text)
+        assertEquals(ScreenshotKind.SCHEDULE, route.kind)
+        assertEquals(ScanProductHint.MEITUAN, route.hint)
+        assertEquals("美团月付", route.platform)
+
+        val page = JdBillParser.parsePages(listOf(text), options).single()
+        assertEquals(2, page.entries.size)
+        assertEquals(listOf("2025-11", "2025-12"), page.entries.map { it.periodKey })
+        assertEquals(listOf(12345L, 6789L), page.entries.map { it.amountCents })
+        assertEquals(listOf(3, 3), page.entries.map { it.dueDay })
+    }
+
+    @Test
+    fun meituanAllDueRealOcrShapeKeepsZeroMonthAndMonthlyRows() {
+        val text = """
+            全部待还账单
+            待还账单 历史账单
+            全部待还（元）
+            4,773.92
+            含未来账单待还金额
+            2026年
+            12月待还
+            剩余待还0.00元，还款日12月22日
+            2027年
+            1月待还
+            剩余待还274.87元，还款日1月22日
+            2月待还
+            剩余待还274.82元，还款日2月22日
+            分期待还
+        """.trimIndent()
+
+        val route = ScanPageRouter.classify(text)
+        assertEquals(ScreenshotKind.SCHEDULE, route.kind)
+        assertEquals(ScanProductHint.MEITUAN, route.hint)
+
+        val page = JdBillParser.parsePages(listOf(text), options).single()
+        assertEquals(3, page.entries.size)
+        assertEquals(listOf("2026-12", "2027-01", "2027-02"), page.entries.map { it.periodKey })
+        assertEquals(listOf(0L, 27487L, 27482L), page.entries.map { it.amountCents })
+        assertEquals(listOf(22, 22, 22), page.entries.map { it.dueDay })
+    }
+
+    @Test
+    fun standaloneRepayDayBackfillsOnlyMissingMonthDay() {
+        val text = """
+            2027年
+            1月待还
+            剩余待还100.00元，还款日1月22日
+            还款日1月25日
+            2月待还
+            剩余待还200.00元
+            还款日2月25日
+        """.trimIndent()
+
+        val entries = JdBillParser.parsePages(listOf(text), options).single().entries
+        assertEquals(listOf("2027-01", "2027-02"), entries.map { it.periodKey })
+        assertEquals(listOf(22, 25), entries.map { it.dueDay })
+    }
+
+    @Test
+    fun repeatedAllDuePagesRemainIdempotentAcrossAmountFormatting() {
+        fun page(decimalSeparator: String) = buildString {
+            appendLine("全部待还账单")
+            appendLine("含未来账单待还金额")
+            for (month in 1..6) {
+                val amount = "${month + 10}$decimalSeparator${month}"
+                appendLine("2027年")
+                appendLine("${month}月待还")
+                appendLine("剩余待还${amount}元，还款日${month}月22日")
+            }
+            appendLine("分期待还")
+        }
+
+        val first = JdBillParser.parsePages(listOf(page(".")), options).single()
+        val repeated = JdBillParser.parsePages(listOf(page("."), page(",")), options)
+        val merged = ScheduleMerger.mergePages(repeated, options)
+
+        assertEquals(6, first.entries.size)
+        assertEquals(6, merged.billMonths.size)
+        assertEquals(merged.billMonths.size, merged.billMonths.map { it.periodKey }.toSet().size)
+        assertTrue(merged.billMonths.all { it.dueDay == 22 })
+        assertEquals(first.entries.sumOf { it.amountCents }, merged.monthSumCents)
+        assertTrue(merged.months.all { it.duplicateRowsDropped >= 1 })
+    }
+
+    @Test
+    fun mixedBatchMessageReportsReadCountAndNoImport() {
+        val outcome = ScanOcrOutcome.Success(
+            merged = ScanMergeResult.EMPTY,
+            route = ScreenshotRoute(ScreenshotKind.UNKNOWN, ""),
+            imageCount = 11,
+            pagesWithText = 11,
+            emptyImageCount = 0,
+            failedImageCount = 0
+        )
+        val message = outcome.mixedBatchMessage()
+        assertTrue(message.contains("11/11"))
+        assertTrue(message.contains("未导入任何账目"))
+    }
+
     private fun acceptanceFutureText(): String = buildString {
         appendLine("未来账单")
         appendLine("2026年12月22日 无需还款")

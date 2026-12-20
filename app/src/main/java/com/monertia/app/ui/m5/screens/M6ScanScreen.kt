@@ -85,6 +85,9 @@ internal fun M6ScanScreen(
     var newProductName by remember { mutableStateOf("") }
     var newProductTypeKey by remember { mutableStateOf("") }
     var lastOutcome by remember { mutableStateOf<ScanApplyOutcome?>(null) }
+    var batchPlan by remember { mutableStateOf<ScanBatchPlan?>(null) }
+    var activeBatchGroupId by remember { mutableStateOf<String?>(null) }
+    var acknowledgedBatchGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
     /** DIFF 月的处理选择：缺省为空 = KEEP（保留现有）；用户点“按导入校正”才写入 CORRECT。 */
     var diffActions by remember { mutableStateOf<Map<String, ScanDiffAction>>(emptyMap()) }
 
@@ -176,7 +179,7 @@ internal fun M6ScanScreen(
     LaunchedEffect(selectedProductId, state.credit) { reviewFinal = false }
 
     // ---------------- 动作 ----------------
-    fun resetDraftState() {
+    fun resetDraftState(clearBatchPlan: Boolean = true) {
         reviewFinal = false
         session.installmentName = null
         session.chosenCredit = null
@@ -187,6 +190,11 @@ internal fun M6ScanScreen(
         newProductName = ""
         newProductTypeKey = ""
         lastOutcome = null
+        if (clearBatchPlan) {
+            batchPlan = null
+            activeBatchGroupId = null
+            acknowledgedBatchGroups = emptySet()
+        }
         remotePreview = null
         diffActions = emptyMap()
     }
@@ -216,6 +224,12 @@ internal fun M6ScanScreen(
             when (outcome) {
                 is ScanOcrOutcome.Success -> {
                     val m = outcome.merged
+                    val rejectedMixedBatch = uris.size > 1 && (
+                        outcome.route.kind == ScreenshotKind.UNKNOWN ||
+                            (outcome.route.warning != null && m.months.isEmpty() &&
+                                m.totalCandidates.isEmpty() && outcome.route.detail == null &&
+                                outcome.route.installment == null && outcome.route.receipt == null)
+                        )
                     if (single && outcome.route.kind in setOf(ScreenshotKind.DETAIL, ScreenshotKind.ITEM,
                             ScreenshotKind.BILL_PLAN, ScreenshotKind.SCHEDULE)) {
                         busy = false
@@ -242,14 +256,27 @@ internal fun M6ScanScreen(
                     draftUris = emptyList()
                     session.receipt = null
                     resetDraftState()
+                    batchPlan = outcome.batchPlan?.takeIf {
+                        it.isMixed || it.imageCount != it.pagesWithText ||
+                            outcome.route.kind == ScreenshotKind.UNKNOWN && it.groups.isNotEmpty()
+                    }
+                    activeBatchGroupId = null
+                    acknowledgedBatchGroups = emptySet()
                     showManual = false
-                    if (outcome.route.kind != ScreenshotKind.SCHEDULE) {
+                    if (batchPlan != null) {
+                        notice = "已识别 ${outcome.batchPlan?.groups?.size ?: 0} 组内容，请逐组确认；系统不会自动合并或重复记账。"
+                    } else if (outcome.route.kind != ScreenshotKind.SCHEDULE) {
                         notice = outcome.route.warning ?: when (outcome.route.kind) {
                             ScreenshotKind.DETAIL, ScreenshotKind.CASH, ScreenshotKind.ITEM, ScreenshotKind.BILL_PLAN -> null
                             ScreenshotKind.REFUND -> "请到账本找到原消费并登记退款，避免误记为收入。"
                             ScreenshotKind.REPAYMENT -> "请在信用管理中登记还款，避免重复计入支出。"
                             ScreenshotKind.SUMMARY -> "额度和当期待还不能代表全部欠款，请选择全部待还月表。"
                             else -> "这类明细不能当作现金收支或完整还款计划。请改选月度待还账单。"
+                        }
+                        if (rejectedMixedBatch) {
+                            error = outcome.mixedBatchMessage()
+                            notice = outcome.route.warning ?: "本批次没有导入任何账目。"
+                            ui.toast(error!!)
                         }
                     } else if (m.months.isEmpty() && m.totalCandidates.isEmpty()) {
                         error = "未从截图中解析出账单月份或全部待还金额。请重选更清晰的截图，或点击下方“手填月份与金额”。"
@@ -455,6 +482,47 @@ internal fun M6ScanScreen(
         error = null
         notice = message
     }
+
+    fun finishBatchGroup(message: String? = null) {
+        val groupId = activeBatchGroupId
+        if (groupId == null) {
+            closeDraft(message)
+            return
+        }
+        acknowledgedBatchGroups = acknowledgedBatchGroups + groupId
+        route = null
+        session.receipt = null
+        merged = null
+        showManual = false
+        draftUris = emptyList()
+        manualText = ""
+        resetDraftState(clearBatchPlan = false)
+        activeBatchGroupId = null
+        error = null
+        notice = message ?: "已处理这一组。未处理的组仍保留在批次清单中。"
+    }
+
+    fun selectBatchGroup(group: ScanBatchGroup) {
+        resetDraftState(clearBatchPlan = false)
+        activeBatchGroupId = group.id
+        error = null
+        notice = "已选择「${group.platform} · ${group.label}」，请继续核对后确认。"
+        route = group.route
+        merged = group.schedule
+        source = ScanDraftSource.OCR
+        if (group.schedule == null && group.route.kind == ScreenshotKind.SCHEDULE) {
+            error = "该组未能形成完整月表，请重新选择同一平台的月表截图。"
+        }
+    }
+    fun acknowledgeBatchGroup(group: ScanBatchGroup) {
+        acknowledgedBatchGroups = acknowledgedBatchGroups + group.id
+        activeBatchGroupId = null
+        route = null
+        session.receipt = null
+        merged = null
+        error = null
+        notice = "已确认「${group.platform} · ${group.label}」的识别结果，未写入账本。"
+    }
     fun requestUndo(plan: Long?, token: String?, id: Long?, name: String) {
         if (busy) return
         ui.sheet.show("撤销月表导入？") { close ->
@@ -466,17 +534,81 @@ internal fun M6ScanScreen(
     }
 
     val page = route
+    batchPlan?.takeIf { activeBatchGroupId == null }?.let { plan ->
+        M13TaskFrame("批量识别结果", ui, { closeDraft() }, busy = busy) {
+            M13Form("重新选择截图", { closeDraft(); pick() }, busy = busy, error = error) {
+                M13Fields {
+                    val readText = "已读取 ${plan.pagesWithText}/${plan.imageCount} 张图片"
+                    val skipped = plan.emptyImageCount + plan.failedImageCount
+                    M13Hint("$readText，识别为 ${plan.groups.size} 组。每组单独核对，分期与月度账单不会自动相加。" +
+                        if (skipped > 0) " 有 $skipped 张图片没有形成可识别页面。" else "")
+                    plan.warnings.forEach { warning -> M13FormError(warning) }
+                }
+                plan.groups.forEachIndexed { index, group ->
+                    val acknowledged = group.id in acknowledgedBatchGroups
+                    M13Group {
+                        M13Fact("${index + 1}. ${group.platform} · ${group.label}",
+                            buildString {
+                                append(group.pageCount).append(" 张截图")
+                                group.amountCents?.let { append(" · ").append(yuan(it)) }
+                                if (group.itemCount > 0) append(" · ").append(group.itemCount).append(" 项")
+                                if (acknowledged) append(" · 已处理")
+                            }, group.relation ?: group.unavailableReason ?: "等待确认", first = index == 0)
+                        if (group.relation != null) {
+                            M13Hint("关联置信度 ${(group.relationConfidence * 100).toInt()}% · 不会自动合并")
+                        }
+                        if (!acknowledged && group.isReviewable) {
+                            M13TaskRow("核对这一组", "进入该组的月表/分期/明细确认", enabled = !busy) {
+                                selectBatchGroup(group)
+                            }
+                        } else if (!acknowledged) {
+                            M13TaskRow("确认此分类", group.unavailableReason ?: "只做识别，不写入账本", enabled = !busy) {
+                                acknowledgeBatchGroup(group)
+                            }
+                        } else {
+                            M13TaskRow("重新查看这一组", "再次进入核对页面", enabled = !busy) {
+                                selectBatchGroup(group)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    val activeBatchGroup = batchPlan?.groups?.firstOrNull { it.id == activeBatchGroupId }
+    if (activeBatchGroup != null && !activeBatchGroup.isReviewable) {
+        M13TaskFrame("批次项目", ui, { finishBatchGroup("已返回批次清单") }, busy = busy) {
+            M13Form("确认识别结果", { acknowledgeBatchGroup(activeBatchGroup) }, busy = busy, error = error) {
+                M13Fields {
+                    M13Fact("${activeBatchGroup.platform} · ${activeBatchGroup.label}",
+                        "${activeBatchGroup.pageCount} 张截图", first = true)
+                    M13FormError(activeBatchGroup.unavailableReason ?: "该组暂不能导入")
+                    activeBatchGroup.relation?.let { M13Hint(it) }
+                    M13Hint("确认后只会标记为已核对，不会新增、修改或冲销任何账目。")
+                }
+            }
+        }
+        return
+    }
     page?.receipt?.let { draft ->
         val form = session.receipt ?: ReceiptForm(draft).also { session.receipt = it }
-        ReceiptReview(form, state, repo, ui, busy, { busy = it }, { closeDraft() }) { pick() }
+        ReceiptReview(form, state, repo, ui, busy, { busy = it },
+            discard = { if (activeBatchGroupId == null) closeDraft() else finishBatchGroup() },
+            reselect = { pick() },
+            onComplete = { if (activeBatchGroupId == null) ui.back() else finishBatchGroup() })
         return
     }
     page?.detail?.let { draft ->
-        DetailReviewCard(draft, state, repo, busy, { busy = it }, ui, session) { closeDraft(it) }
+        DetailReviewCard(draft, state, repo, busy, { busy = it }, ui, session) {
+            if (activeBatchGroupId == null) closeDraft(it) else finishBatchGroup(it)
+        }
         return
     }
     page?.installment?.let { draft ->
-        InstallmentReview(draft, state, repo, busy, { busy = it }, ui, session) { closeDraft(it) }
+        InstallmentReview(draft, state, repo, busy, { busy = it }, ui, session) {
+            if (activeBatchGroupId == null) closeDraft(it) else finishBatchGroup(it)
+        }
         return
     }
 
@@ -502,8 +634,9 @@ internal fun M6ScanScreen(
             outcome.correctedMonths > 0 -> "已校正 ${outcome.correctedMonths} 个月"
             else -> "已导入 ${outcome.importedMonths} 个月"
         }
-        M13TaskFrame("导入结果", ui, { closeDraft() }, busy = busy) {
-            M13Form("完成", ui.back, busy = busy, error = error) {
+        M13TaskFrame("导入结果", ui,
+            { if (activeBatchGroupId == null) closeDraft() else finishBatchGroup() }, busy = busy) {
+            M13Form("完成", if (activeBatchGroupId == null) ui.back else { { finishBatchGroup() } }, busy = busy, error = error) {
                 ScanHeading(name, title, if (outcome.noWrite || outcome.duplicate) "没有新增记录" else "现金和今日消费不变")
                 M13Group {
                     if (outcome.createdProductId != null) M13Fact("已创建信用产品", name, first = true)
@@ -519,7 +652,9 @@ internal fun M6ScanScreen(
                             requestUndo(outcome.planId, outcome.undoToken, outcome.productId, name)
                         }
                     }
-                    M13TaskRow("继续导入", enabled = !busy) { closeDraft() }
+                    M13TaskRow("继续导入", enabled = !busy) {
+                        if (activeBatchGroupId == null) closeDraft() else finishBatchGroup()
+                    }
                 }
             }
         }
@@ -653,7 +788,7 @@ internal fun M6ScanScreen(
     M13TaskFrame(label, ui, ui.back, busy = busy) {
         M13Form(if (single) "选择一张收付凭证" else "选择账单截图", { pick() }, busy = busy, error = error) {
             ScanHeading("本地识别", if (single) "选择收付凭证" else "月表与分期",
-                if (single) "付款或收款成功的单笔详情" else "选择含全部待还、月份和金额的截图")
+                if (single) "付款或收款成功的单笔详情" else "一次选择同一平台、同一类型的账单截图；不同类型请分批识别")
             if (busy) M13Hint(statusText ?: "正在处理…")
             if (page != null && !busy) {
                 M13Group {

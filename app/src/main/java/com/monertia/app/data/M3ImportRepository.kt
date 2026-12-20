@@ -159,7 +159,7 @@ private suspend fun MonertiaRepository.evalImportRows(
     fun suspectedExisting(row: StatementRow, accountId: Long, historical: Boolean, isCreditRepayment: Boolean): Boolean {
         val candidates = allTx.filter { tx ->
             tx.status == TxStatus.POSTED && tx.source != TxSource.IMPORT &&
-                kotlin.math.abs(tx.occurredAt - row.occurredAt) <= 120_000L &&
+                TimeX.withinMillis(tx.occurredAt, row.occurredAt, 120_000L) &&
                 tx.amountCents == row.amountCents &&
                 tx.postings.any { it.accountId == accountId }
         }

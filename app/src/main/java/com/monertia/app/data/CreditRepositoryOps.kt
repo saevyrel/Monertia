@@ -10,6 +10,7 @@ import com.monertia.core.credit.CreditEngine
 import com.monertia.core.ledger.LedgerEngine
 import com.monertia.core.ledger.Transactions
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import java.time.LocalDate
 
 /**
@@ -493,8 +494,8 @@ internal suspend fun MonertiaRepository.recordCreditRepaymentInTx(
         )
     }
     if (allocs.isNotEmpty()) db.creditAllocationDao().insertAll(allocs)
-    require(allocs.sumOf { it.amountCents } == amountCents) {
-        "还款分配不完整：${allocs.sumOf { it.amountCents }} != $amountCents"
+    require(allocs.sumExactOf { it.amountCents } == amountCents) {
+        "还款分配不完整：${allocs.sumExactOf { it.amountCents }} != $amountCents"
     }
     reconcileObligations(now)
     db.auditDao().insert(
@@ -523,10 +524,10 @@ internal suspend fun MonertiaRepository.applyRepaymentAllocationRow(
             require(bill.status != CreditBillStatus.VOIDED.name) { "已作废账单不能分配" }
             val adjustment = activeBillAdjustment(bill.id)
             val effective = maxOf(0L, bill.billAmountCents - adjustment)
-            require(bill.paidCents + amountCents <= effective) { "还款分配超过账单未还金额" }
+            require(SafeMoneyMath.addExact(bill.paidCents, amountCents) <= effective) { "还款分配超过账单未还金额" }
             db.creditBillDao().update(
                 bill.copy(
-                    paidCents = bill.paidCents + amountCents, paidAt = now, updatedAt = now
+                    paidCents = SafeMoneyMath.addExact(bill.paidCents, amountCents), paidAt = now, updatedAt = now
                 )
             )
             out.add(
@@ -545,9 +546,9 @@ internal suspend fun MonertiaRepository.applyRepaymentAllocationRow(
             require(plan?.status != InstallmentPlanStatus.VOIDED.name) { "已作废计划的期次不能分配" }
             val adjustment = activePeriodAdjustment(period.id)
             val effective = maxOf(0L, period.totalDueCents - adjustment)
-            require(period.paidCents + amountCents <= effective) { "还款分配超过期次未还金额" }
+            require(SafeMoneyMath.addExact(period.paidCents, amountCents) <= effective) { "还款分配超过期次未还金额" }
             db.creditPeriodDao().update(
-                period.copy(paidCents = period.paidCents + amountCents, paidAt = now, updatedAt = now)
+                period.copy(paidCents = SafeMoneyMath.addExact(period.paidCents, amountCents), paidAt = now, updatedAt = now)
             )
             out.add(
                 CreditRepaymentAllocationEntity(
@@ -748,10 +749,10 @@ internal suspend fun MonertiaRepository.allocationProductId(allocation: CreditRe
 }
 
 internal suspend fun MonertiaRepository.activeBillAdjustment(billId: Long): Long =
-    db.creditAdjustmentDao().getActive().filter { it.billId == billId }.sumOf { it.amountCents }
+    db.creditAdjustmentDao().getActive().filter { it.billId == billId }.sumExactOf { it.amountCents }
 
 internal suspend fun MonertiaRepository.activePeriodAdjustment(periodId: Long): Long =
-    db.creditAdjustmentDao().getActive().filter { it.periodId == periodId }.sumOf { it.amountCents }
+    db.creditAdjustmentDao().getActive().filter { it.periodId == periodId }.sumExactOf { it.amountCents }
 
 /** 从活动分配重算账单/期次 paidCents 与状态；用于撤销/重分配/重分配后保持一致性。 */
 internal suspend fun MonertiaRepository.reconcileObligations(now: Long) {
@@ -763,7 +764,7 @@ internal suspend fun MonertiaRepository.reconcileObligations(now: Long) {
     for (billEntity in db.creditBillDao().getAll()) {
         if (billEntity.status == CreditBillStatus.VOIDED.name) continue
         val rows = activeByBill[billEntity.id].orEmpty()
-        val paid = rows.sumOf { it.amountCents }
+        val paid = rows.sumExactOf { it.amountCents }
         val effective = maxOf(0L, billEntity.billAmountCents - activeBillAdjustment(billEntity.id))
         check(paid <= effective) { "账单 ${billEntity.id} 已还金额超过有效应还" }
         val status = when {
@@ -781,7 +782,7 @@ internal suspend fun MonertiaRepository.reconcileObligations(now: Long) {
     for (periodEntity in db.creditPeriodDao().getAll()) {
         if (periodEntity.status == InstallmentPeriodStatus.VOIDED.name) continue
         val rows = activeByPeriod[periodEntity.id].orEmpty()
-        val paid = rows.sumOf { it.amountCents }
+        val paid = rows.sumExactOf { it.amountCents }
         val effective = maxOf(0L, periodEntity.totalDueCents - activePeriodAdjustment(periodEntity.id))
         check(paid <= effective) { "期次 ${periodEntity.id} 已还金额超过有效应还" }
         val status = when {
@@ -843,8 +844,8 @@ internal suspend fun MonertiaRepository.allocateExistingRepayment(
         )
     }
     if (rows.isNotEmpty()) db.creditAllocationDao().insertAll(rows)
-    require(rows.sumOf { it.amountCents } == amountCents) {
-        "通知还款分配不完整：${rows.sumOf { it.amountCents }} != $amountCents"
+    require(rows.sumExactOf { it.amountCents } == amountCents) {
+        "通知还款分配不完整：${rows.sumExactOf { it.amountCents }} != $amountCents"
     }
     reconcileObligations(now)
     db.auditDao().insert(

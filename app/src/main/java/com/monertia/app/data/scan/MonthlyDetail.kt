@@ -2,6 +2,7 @@ package com.monertia.app.data.scan
 
 import java.time.LocalDate
 import java.time.YearMonth
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 enum class DetailCredit { REFUND, PAYMENT }
 
@@ -13,12 +14,12 @@ data class DetailRow(val date: LocalDate?, val title: String, val cents: Long,
 
 data class MonthlyDetail(val due: LocalDate, val total: Long, val rows: List<DetailRow>) {
     val month get() = YearMonth.from(due).minusMonths(1)
-    val ordinary get() = rows.filter { !it.installment && it.credit == null }.sumOf { it.cents }
-    val parts get() = rows.filter { it.installment }.sumOf { it.cents }
+    val ordinary get() = rows.filter { !it.installment && it.credit == null }.sumExactOf { it.cents }
+    val parts get() = rows.filter { it.installment }.sumExactOf { it.cents }
 
     val gross get() = ordinary + parts
-    val refunds get() = rows.filter { it.credit == DetailCredit.REFUND }.sumOf { it.cents }
-    val payments get() = rows.filter { it.credit == DetailCredit.PAYMENT }.sumOf { it.cents }
+    val refunds get() = rows.filter { it.credit == DetailCredit.REFUND }.sumExactOf { it.cents }
+    val payments get() = rows.filter { it.credit == DetailCredit.PAYMENT }.sumExactOf { it.cents }
 
     internal fun validate() {
         require(rows.size in 1..300 && rows.all {

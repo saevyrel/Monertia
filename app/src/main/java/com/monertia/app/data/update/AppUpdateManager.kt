@@ -26,6 +26,7 @@ internal object AppUpdateManager {
     const val GITHUB_REPO_URL = "https://github.com/saevyrel/Monertia"
     const val LATEST_RELEASE_API = "https://api.github.com/repos/saevyrel/Monertia/releases/latest"
     const val AUTO_CHECK_INTERVAL_MS = 24L * 60 * 60_000L
+    const val MANUAL_CHECK_COOLDOWN_MS = 10L * 60_000L
 
     private const val PREFS_NAME = "monertia_update_prefs"
     private const val KEY_AUTO = "auto_check_enabled"
@@ -72,6 +73,14 @@ internal object AppUpdateManager {
         val publishedAt: String,
         val draft: Boolean,
         val preRelease: Boolean
+    )
+
+    internal data class HttpResponse(
+        val code: Int,
+        val body: String,
+        val remaining: Int? = null,
+        val resetEpochSeconds: Long? = null,
+        val retryAfterSeconds: Long? = null
     )
 
     private val _state = MutableStateFlow(UpdateUiState())
@@ -127,7 +136,8 @@ internal object AppUpdateManager {
         init(context)
         val current = _state.value
         if (!current.autoCheckEnabled || current.checking) return
-        if (current.lastCheckedAt > 0L && nowMs - current.lastCheckedAt < AUTO_CHECK_INTERVAL_MS) return
+        if (current.lastCheckedAt > 0L && nowMs >= current.lastCheckedAt &&
+            nowMs - current.lastCheckedAt < AUTO_CHECK_INTERVAL_MS) return
         checkNow(context, manual = false, nowMs = nowMs)
     }
 
@@ -139,10 +149,17 @@ internal object AppUpdateManager {
         init(context)
         val app = context.applicationContext
         if (_state.value.checking) return@withContext _state.value
+        val previousCheck = _state.value.lastCheckedAt
+        if (manual && previousCheck > 0L && nowMs >= previousCheck &&
+            nowMs - previousCheck < MANUAL_CHECK_COOLDOWN_MS) {
+            return@withContext _state.value.copy(message = "\u521a\u521a\u5df2\u7ecf\u68c0\u67e5\u8fc7\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5")
+        }
         _state.value = _state.value.copy(checking = true, message = if (manual) "正在检查正式版本…" else null)
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         try {
-            val (code, body) = fetchLatestReleaseJson()
+            val response = fetchLatestReleaseJson()
+            val code = response.code
+            val body = response.body
             when (code) {
                 200 -> {
                     val parsed = parseReleaseJson(body)
@@ -208,33 +225,37 @@ internal object AppUpdateManager {
                     )
                 }
                 403, 429 -> {
-                    prefs.edit().putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
+                    prefs.edit().putLong(KEY_LAST_CHECK, nowMs).putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
                     _state.value = _state.value.copy(
                         checking = false,
+                        lastCheckedAt = nowMs,
                         checkStatus = UpdateCheckStatus.FAILED,
-                        message = if (manual) "GitHub 请求过于频繁，请稍后再试" else null
+                        message = if (manual) rateLimitMessage(response, nowMs) else null
                     )
                 }
                 else -> {
-                    prefs.edit().putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
+                    prefs.edit().putLong(KEY_LAST_CHECK, nowMs).putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
                     _state.value = _state.value.copy(
                         checking = false,
+                        lastCheckedAt = nowMs,
                         checkStatus = UpdateCheckStatus.FAILED,
                         message = if (manual) "检查失败（HTTP $code），请稍后再试" else null
                     )
                 }
             }
         } catch (_: IOException) {
-            prefs.edit().putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
+            prefs.edit().putLong(KEY_LAST_CHECK, nowMs).putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
             _state.value = _state.value.copy(
                 checking = false,
+                lastCheckedAt = nowMs,
                 checkStatus = UpdateCheckStatus.FAILED,
                 message = if (manual) "无法连接 GitHub，请检查网络或稍后重试" else null
             )
         } catch (_: Exception) {
-            prefs.edit().putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
+            prefs.edit().putLong(KEY_LAST_CHECK, nowMs).putString(KEY_STATUS, UpdateCheckStatus.FAILED.name).apply()
             _state.value = _state.value.copy(
                 checking = false,
+                lastCheckedAt = nowMs,
                 checkStatus = UpdateCheckStatus.FAILED,
                 message = if (manual) "解析更新信息失败，请稍后重试" else null
             )
@@ -267,7 +288,25 @@ internal object AppUpdateManager {
         return if (u.startsWith("$GITHUB_REPO_URL/") || u == GITHUB_REPO_URL) u else GITHUB_REPO_URL
     }
 
-    private fun fetchLatestReleaseJson(): Pair<Int, String> {
+    internal fun rateLimitMessage(response: HttpResponse, nowMs: Long): String {
+        if (response.code == 403 && response.remaining == 0) {
+            val resetMs = response.resetEpochSeconds?.let { it * 1_000L }
+            if (resetMs != null && resetMs > nowMs) {
+                val minutes = ((resetMs - nowMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                return "GitHub API \u914d\u989d\u5df2\u7528\u5c3d\uff0c\u9884\u8ba1 ${minutes} \u5206\u949f\u540e\u6062\u590d"
+            }
+            return "GitHub API \u914d\u989d\u5df2\u7528\u5c3d\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5"
+        }
+        if (response.code == 429) {
+            val seconds = response.retryAfterSeconds
+            return if (seconds != null && seconds > 0) {
+                "GitHub \u8bf7\u6c42\u8fc7\u591a\uff0c\u8bf7 ${((seconds + 59) / 60).coerceAtLeast(1)} \u5206\u949f\u540e\u518d\u8bd5"
+            } else "GitHub \u8bf7\u6c42\u8fc7\u591a\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5"
+        }
+        return "GitHub \u8fd4\u56de\u4e86\u62d2\u7edd\u8bf7\u6c42\uff08HTTP ${response.code}\uff09\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5"
+    }
+
+    private fun fetchLatestReleaseJson(): HttpResponse {
         val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 5_000
@@ -281,7 +320,13 @@ internal object AppUpdateManager {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            code to text
+            HttpResponse(
+                code = code,
+                body = text,
+                remaining = conn.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull(),
+                resetEpochSeconds = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull(),
+                retryAfterSeconds = conn.getHeaderField("Retry-After")?.toLongOrNull()
+            )
         } finally {
             conn.disconnect()
         }

@@ -3,6 +3,7 @@ package com.monertia.app.data
 import androidx.room.withTransaction
 import com.monertia.app.data.db.*
 import com.monertia.core.model.AuditAction
+import com.monertia.core.model.TimeX
 import com.monertia.core.notification.NotificationPlatform
 import org.json.JSONArray
 import org.json.JSONObject
@@ -144,7 +145,7 @@ internal suspend fun MonertiaRepository.mergeDuplicate(pair: DuplicatePair, keep
         val a = pair.first
         val b = pair.second
         require(a.id != b.id && keep in listOf(a.id, b.id) && a.cents == b.cents && a.income == b.income &&
-            kotlin.math.abs(a.time - b.time) <= 120_000 && index.rows[a.id] == a && index.rows[b.id] == b &&
+            TimeX.withinMillis(a.time, b.time, 120_000L) && index.rows[a.id] == a && index.rows[b.id] == b &&
             index.revision(a.id, b.id) == pair.revision) { STALE_MERGE }
         val drop = if (keep == a.id) b.id else a.id
         val changes = JSONObject().put("token", UUID.randomUUID().toString()).put("keep", keep).put("drop", drop)

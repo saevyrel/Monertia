@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.monertia.app.data.db.*
 import com.monertia.core.ledger.LedgerEngine
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneId
@@ -126,7 +127,7 @@ suspend fun MonertiaRepository.txDetail(txId: Long): TxDetailView? {
         related.add("纠错调整 ${Money.format(adj.amountCents)}")
     }
     val refunds = db.transactionDao().getAll().filter { it.refundOfTxId == txId && it.status == "POSTED" }
-    if (refunds.isNotEmpty()) related.add("退款 ${refunds.size} 笔，共 ${Money.format(refunds.sumOf { it.amountCents })}")
+    if (refunds.isNotEmpty()) related.add("退款 ${refunds.size} 笔，共 ${Money.format(refunds.sumExactOf { it.amountCents })}")
     val fixed = db.fixedCostDao().forPayment(txId)
     fixed?.let { fc ->
         related.add("固定支出：${fc.name}（计划 ${Money.format(fc.plannedCents)}，已付 ${Money.format(fc.paidCents)}）")
@@ -262,11 +263,13 @@ private fun newPosting(accountId: Long, amountCents: Long, role: PostingRole): P
 private fun rebuiltAllocations(tx: LedgerTransaction, newAmount: Long): List<Allocation> {
     if (tx.allocations.isEmpty()) return listOf(Allocation(funding = Funding.NONE, amountCents = newAmount))
     if (tx.allocations.size == 1) return listOf(tx.allocations.first().copy(id = 0, txId = 0, amountCents = newAmount))
-    val total = tx.allocations.sumOf { it.amountCents }
+    val total = tx.allocations.sumExactOf { it.amountCents }
     if (total == 0L) return listOf(Allocation(funding = tx.allocations.first().funding, amountCents = newAmount))
     val out = tx.allocations.map { it.copy(id = 0, txId = 0) }.toMutableList()
     val first = out.first()
-    out[0] = first.copy(amountCents = first.amountCents + (newAmount - total))
+    out[0] = first.copy(
+        amountCents = SafeMoneyMath.addExact(first.amountCents, SafeMoneyMath.subExact(newAmount, total))
+    )
     return out
 }
 
@@ -419,15 +422,15 @@ private suspend fun MonertiaRepository.planEdit(txId: Long, req: TxEditRequest, 
                         val otherRefundsList = allTx.filter {
                             it.id != tx.id && it.status == TxStatus.POSTED && it.refundOfTxId == original.id
                         }
-                        val otherRefunds = otherRefundsList.sumOf { it.amountCents }
+                        val otherRefunds = otherRefundsList.sumExactOf { it.amountCents }
                         if (amountNew > original.amountCents - otherRefunds) {
                             return fail("退款合计不能超过原交易金额 ${moneyText(original.amountCents)}（其他退款 ${Money.format(otherRefunds)}）")
                         }
                         // R11: 校验日常分摊桶上限，避免纯 DAILY 退款编辑透支混合原交易的 DAILY 桶
-                        val origDaily = original.allocations.filter { it.funding == Funding.DAILY }.sumOf { it.amountCents }
+                        val origDaily = original.allocations.filter { it.funding == Funding.DAILY }.sumExactOf { it.amountCents }
                         val otherDaily = otherRefundsList.flatMap { it.allocations }
                             .filter { it.funding == Funding.DAILY }
-                            .sumOf { it.amountCents }
+                            .sumExactOf { it.amountCents }
                         if (amountNew > origDaily - otherDaily) {
                             return fail("日常退款合计不能超过原交易日常分摊 ${moneyText(origDaily)}（其他日常退款 ${Money.format(otherDaily)}）")
                         }
@@ -484,7 +487,7 @@ private suspend fun MonertiaRepository.planEdit(txId: Long, req: TxEditRequest, 
             val feeLink = db.creditFeeLinkDao().getAll().firstOrNull { it.txId == txId }
             if (feeLink != null) return fail("这是分期手续费记录，请在分期模块处理，不能直接改金额/账户")
             val refunds = allTx.filter { it.refundOfTxId == txId && it.status == TxStatus.POSTED }
-            val refunded = refunds.sumOf { it.amountCents }
+            val refunded = refunds.sumExactOf { it.amountCents }
             val linkedBillIds = productBefore?.bills?.filter { txId in it.linkedTxIds }?.map { it.bill.id }.orEmpty()
             if (linkedPlan == null && linkedBillItem == null && linkedBillIds.isEmpty() && refunds.isNotEmpty()) {
                 // 无账单/计划的退款：只有原消费仍作为未出账净额时才可改；退款调整存在时保守拒绝。
@@ -797,7 +800,7 @@ suspend fun MonertiaRepository.deleteTransaction(txId: Long, reason: String = "�
                 if (linkedPlan != null || linkedFee != null || linkedBill != null || billIds.isNotEmpty()) {
                     throw IllegalArgumentException("这笔消费已进入账单/分期（含分期手续费）；请先在信用页作废相关账单/计划或移出明细，再删除消费，避免留下无来源的义务")
                 }
-                if (refunds.isNotEmpty()) throw IllegalArgumentException("这笔消费已有退款 ${moneyText(refunds.sumOf { it.amountCents })}；请先处理退款，再删除消费")
+                if (refunds.isNotEmpty()) throw IllegalArgumentException("这笔消费已有退款 ${moneyText(refunds.sumExactOf { it.amountCents })}；请先处理退款，再删除消费")
                 if (tx.prepaidAppliedCents > 0) throw IllegalArgumentException("这笔消费使用了溢缴 ${moneyText(tx.prepaidAppliedCents)}；请先处理溢缴/退款，再删除")
                 val creditPost = tx.postings.firstOrNull { it.role == PostingRole.CREDIT_LEG } ?: throw IllegalArgumentException("信用消费缺少信用分录")
                 val snap = db.snapshotDao().getAll().filter { it.accountId == creditPost.accountId }.maxOfOrNull { it.asOf }
@@ -859,7 +862,7 @@ suspend fun MonertiaRepository.reverseCreditRefund(
         val before = txSnapshot(refund, accounts)
         val beforeDelta = creditEngineAt(now).products.firstOrNull { it.accountId == productId }?.deltaCents ?: 0L
         val activeAdj = db.creditAdjustmentDao().getActive().filter { it.refundTxId == txId }
-        val reversedAdj = activeAdj.sumOf { it.amountCents }
+        val reversedAdj = activeAdj.sumExactOf { it.amountCents }
         for (adj in activeAdj) {
             db.creditAdjustmentDao().update(
                 adj.copy(status = CreditRecordStatus.REVERSED.name, reversedAt = now)

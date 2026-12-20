@@ -8,7 +8,7 @@
 
     <!-- M5 0.6.1 native Live notification + lock screen (live agent). Prefix: m5_notif_ -->
     <string name="m5_notif_channel_name">预算状态</string>
-    <string name="m5_notif_channel_description">锁屏与通知栏中的今日预算状态；静默更新，不发声、不振动、不弹出</string>
+    <string name="m5_notif_channel_description">通知栏中的今日预算状态；通知栏常驻状态持续保留，锁屏卡片是否显示由 Android 与厂商系统决定，财务变动会另发普通通知</string>
 
     <!-- M6 0.6.1 native widgets (widgets agent). Prefix: m6_widget_ -->
     <string name="m6_widget_today_picker_description">4×2 今日：今天还能花 / 今天已超出 / 今天已花、今日已花与参考额度、参考进度、剩 N 天；点按打开今日</string>

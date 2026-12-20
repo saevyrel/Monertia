@@ -54,9 +54,9 @@ internal suspend fun MonertiaRepository.reverseRepaymentInTx(
     val product = engine.products.firstOrNull { it.accountId == productId }
         ?: error("信用产品不存在")
     val extraActive = activeRows.filter { it.kind == RepaymentAllocationKind.EXTRA.name }
-        .sumOf { it.amountCents }
+        .sumExactOf { it.amountCents }
     val debtPartActive = activeRows.filter { it.kind != RepaymentAllocationKind.EXTRA.name }
-        .sumOf { it.amountCents }
+        .sumExactOf { it.amountCents }
     if (extraActive > 0 && product.prepaidCents < extraActive) {
         throw IllegalArgumentException(
             "该还款形成的溢缴已被后续消费使用，撤销会导致债务与义务不一致，无法安全撤销；" +
@@ -206,7 +206,7 @@ suspend fun MonertiaRepository.reallocateRepayment(
         db.creditAllocationDao().insertAll(newRows)
         reconcileObligations(now)
         check(db.creditAllocationDao().getByTx(txId).filter { it.status == CreditRecordStatus.ACTIVE.name }
-            .sumOf { it.amountCents } == entity.amountCents) { "重分配后活动合计不等于原还款金额" }
+            .sumExactOf { it.amountCents } == entity.amountCents) { "重分配后活动合计不等于原还款金额" }
         db.auditDao().insert(
             AuditEventEntity(
                 at = now, action = AuditAction.UPDATE.name, entityType = "credit_repayment",
@@ -234,7 +234,7 @@ private suspend fun MonertiaRepository.postedRefundsOf(originalTxId: Long): List
 
 private suspend fun MonertiaRepository.remainingUnbilledContribution(tx: LedgerTransaction): Long {
     val contribution = maxOf(0L, tx.amountCents - tx.prepaidAppliedCents)
-    val refunded = postedRefundsOf(tx.id).sumOf { it.amountCents }
+    val refunded = postedRefundsOf(tx.id).sumExactOf { it.amountCents }
     return maxOf(0L, contribution - refunded)
 }
 
@@ -257,7 +257,7 @@ private suspend fun MonertiaRepository.planRefundTargets(productId: Long, planId
             billState.linkedPeriodIds.any { pid -> planState.periods.any { it.period.id == pid } }
     }
     for (billState in bills) {
-        val includedDue = billState.linkedPeriodIds.sumOf { pid ->
+        val includedDue = billState.linkedPeriodIds.sumExactOf { pid ->
             planState.periods.firstOrNull { it.period.id == pid }?.effectiveDueCents ?: 0L
         }
         val available = minOf(billState.outstandingCents, includedDue)
@@ -295,7 +295,7 @@ internal suspend fun MonertiaRepository.recordCreditRefundInTx(
     require(originalEntity.status == TxStatus.POSTED.name) { "原交易已撤销/不可退款" }
     val original = loadTransaction(originalTxId) ?: error("原交易不存在")
     val priorRefundEntities = postedRefundsOf(originalTxId)
-    val priorRefunds = priorRefundEntities.sumOf { it.amountCents }
+    val priorRefunds = priorRefundEntities.sumExactOf { it.amountCents }
     val remainingRefundable = original.amountCents - priorRefunds
     require(remainingRefundable > 0) { "该消费已累计全额退款" }
     val amount = if (amountCents > 0) amountCents else remainingRefundable
@@ -365,7 +365,7 @@ internal suspend fun MonertiaRepository.recordCreditRefundInTx(
                     it.kind == ObligationAdjustmentKind.REFUND_BILL.name &&
                     it.refundTxId in priorRefundIds
             }
-            .sumOf { it.amountCents }
+            .sumExactOf { it.amountCents }
         val itemRemaining = maxOf(0L, billItem.amountCents - priorItemBillAdj)
         val cap = minOf(remainingDebtReduction, billOutstanding, itemRemaining)
         if (cap > 0) {
@@ -829,7 +829,7 @@ suspend fun MonertiaRepository.convertUnbilledToInstallment(
         applyUnallocatedAuto(productId, now)
         val contribution = maxOf(0L, original.amountCents - original.prepaidAppliedCents)
         val priorRefunds = postedRefundsOf(txId)
-        val priorRefundTotal = priorRefunds.sumOf { it.amountCents }
+        val priorRefundTotal = priorRefunds.sumExactOf { it.amountCents }
         var feeTxId: Long? = null
         var feePrepaid = 0L
         if (feeCents > 0) {

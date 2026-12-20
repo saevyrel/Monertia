@@ -1,5 +1,9 @@
 package com.monertia.app.data.scan
 
+import com.monertia.core.model.TimeX
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+import java.math.BigInteger
+
 /**
  * 总额验算（纯函数）：解析总额 vs 月份合计 vs 现有欠款；缺页保留未拆余额；冲突不静默通过。
  *
@@ -24,7 +28,7 @@ object ScheduleVerifier {
             .filter { it.amountCents > 0L }
             .sortedBy { it.periodKey }
             .map { ScanRow(it.periodKey, it.amountCents) }
-        val monthSum = merged.billMonths.sumOf { it.amountCents }
+        val monthSum = merged.billMonths.sumExactOf { it.amountCents }
         val chosen = overrideTotalCents ?: merged.totalCandidates.singleOrNull()
         val totalConflict = merged.totalCandidates.size > 1 && overrideTotalCents == null
         val baseTotal: Long? = when {
@@ -262,7 +266,7 @@ object ScheduleVerifier {
             totalConflict || conflicts.isNotEmpty() || rows.isEmpty() -> null
             target != null && monthSum != target -> {
                 val difference = if (monthSum < target) "还差" else "超出"
-                "月份合计 ${scanYuan(monthSum)}，$difference ${scanYuan(kotlin.math.abs(target - monthSum))}。"
+                "月份合计 ${scanYuan(monthSum)}，$difference ${scanYuan(TimeX.distanceSaturated(target, monthSum))}。"
             }
             fromScreenshot && missing.isNotEmpty() -> "账单月份不连续，请核实缺少的月份是否无需还款。"
             fromScreenshot && target == null -> "未读到全部待还，无法核对排期。"
@@ -308,9 +312,9 @@ object ScheduleVerifier {
 
 /** 金额展示（分 → ¥x,xxx.xx）；负数用 U+2212。仅用于脱敏诊断/验算文案。 */
 internal fun scanYuan(cents: Long): String {
-    val abs = kotlin.math.abs(cents)
-    val whole = abs / 100
-    val frac = (abs % 100).toString().padStart(2, '0')
+    val abs = BigInteger.valueOf(cents).abs()
+    val whole = abs.divide(BigInteger.valueOf(100L))
+    val frac = abs.remainder(BigInteger.valueOf(100L)).toString().padStart(2, '0')
     val grouped = whole.toString().reversed().chunked(3).joinToString(",").reversed()
     val sign = if (cents < 0) "−" else ""
     return "$sign¥$grouped.$frac"

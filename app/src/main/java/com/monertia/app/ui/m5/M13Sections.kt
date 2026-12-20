@@ -134,18 +134,22 @@ internal fun M13ActionStrip(actions: List<M13Action>, modifier: Modifier = Modif
         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
             actions.forEachIndexed { i, item ->
                 if (i > 0) Box(Modifier.width(1.dp).height(21.dp).background(c.line))
+                val emphasized = emphasizeFirst && i == 0
                 val cell = Modifier.weight(1f).heightIn(min = 53.dp).clip(RoundedCornerShape(12.dp))
-                    .then(if (emphasizeFirst && i == 0) Modifier.background(lerp(c.surface,c.glow,.24f)) else Modifier)
+                    // The first action is the primary action. Keep its selected treatment green across
+                    // light and dark themes instead of leaving it as a barely tinted navy cell.
+                    .then(if (emphasized) Modifier.background(c.glow) else Modifier)
                     .m5Pressable(shape = RoundedCornerShape(12.dp), onClick = item.run).padding(horizontal = 3.dp, vertical = 7.dp)
-                @Composable fun title() = Text(item.title, color = c.brand, fontWeight = FontWeight.SemiBold,
+                val actionTint = c.brand
+                @Composable fun title() = Text(item.title, color = actionTint, fontWeight = FontWeight.SemiBold,
                     fontSize = if (stack) 13.sp else 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
                 if (stack) Column(cell, horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                    M5Icon(item.icon,size = 20.dp)
+                    M5Icon(item.icon, tint = actionTint, size = 20.dp)
                     title()
                 } else Row(cell,verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp,Alignment.CenterHorizontally)) {
-                    M5Icon(item.icon,size = 19.dp)
+                    M5Icon(item.icon, tint = actionTint, size = 19.dp)
                     title()
                 }
             }

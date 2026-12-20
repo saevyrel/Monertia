@@ -647,12 +647,12 @@ suspend fun MonertiaRepository.monthlyCreditOverview(
 
     // 下一到期日：把账单/期次/预计未出账按到期日合并；同一到期日金额相加。
     val dueMap = sortedMapOf<Long, Long>()
-    for (b in activeBills) dueMap[b.bill.dueDate] = (dueMap[b.bill.dueDate] ?: 0L) + b.outstandingCents
+    for (b in activeBills) dueMap[b.bill.dueDate] = SafeMoneyMath.addExact(dueMap[b.bill.dueDate] ?: 0L, b.outstandingCents)
     for (p in product.periods) {
         if (p.includedInBill || p.outstandingCents <= 0L || p.needsReview) continue
-        dueMap[p.period.dueDate] = (dueMap[p.period.dueDate] ?: 0L) + p.outstandingCents
+        dueMap[p.period.dueDate] = SafeMoneyMath.addExact(dueMap[p.period.dueDate] ?: 0L, p.outstandingCents)
     }
-    for (item in predicted) dueMap[item.dueEpochDay] = (dueMap[item.dueEpochDay] ?: 0L) + item.amountCents
+    for (item in predicted) dueMap[item.dueEpochDay] = SafeMoneyMath.addExact(dueMap[item.dueEpochDay] ?: 0L, item.amountCents)
     val fallbackDue = if (rule != CreditRepaymentRule.UNSET && product.debtCents > 0L) {
         MonthlyCreditSchedule.dueDateFor(rule, profile?.statementDay, profile?.repaymentDay, today)
     } else null
@@ -702,10 +702,10 @@ internal suspend fun MonertiaRepository.m6AggregateOutstanding(productId: Long):
     for (plan in m6AggregatePlans(productId)) {
         val periods = db.creditPeriodDao().getByPlan(plan.id)
             .filter { it.status != InstallmentPeriodStatus.VOIDED.name && it.includedInBillId == null }
-        total += periods.sumOf { p ->
+        total = SafeMoneyMath.addExact(total, periods.sumExactOf { p ->
             val effective = maxOf(0L, p.totalDueCents - activePeriodAdjustment(p.id))
             maxOf(0L, effective - p.paidCents)
-        }
+        })
     }
     return total
 }
@@ -760,7 +760,7 @@ internal suspend fun MonertiaRepository.m6RestoreOpeningBill(
     val byId = billId?.let { id -> bills.firstOrNull { it.id == id } }
     val opening = if (byId != null && byId.status != CreditBillStatus.VOIDED.name) byId else m6OpeningBillOf(bills)
     if (opening != null) {
-        db.creditBillDao().update(opening.copy(billAmountCents = opening.billAmountCents + cents, updatedAt = now))
+        db.creditBillDao().update(opening.copy(billAmountCents = SafeMoneyMath.addExact(opening.billAmountCents, cents), updatedAt = now))
     } else if (dueEpochDay != null && dueEpochDay > 0L) {
         db.creditBillDao().insert(
             CreditBillEntity(
@@ -810,7 +810,7 @@ internal suspend fun MonertiaRepository.m6AbsorbAggregate(productId: Long, amoun
         }
         if (planTake > 0L) {
             val all = db.creditPeriodDao().getByPlan(plan.id)
-            val newTotal = all.sumOf { it.totalDueCents }
+            val newTotal = all.sumExactOf { it.totalDueCents }
             if (newTotal <= 0L) {
                 for (p in all) {
                     if (p.status != InstallmentPeriodStatus.VOIDED.name) {
@@ -852,7 +852,9 @@ internal data class M6AbsorbResult(
     val aggregateCents: Long,
     val openingCents: Long
 ) {
-    val totalCents: Long get() = unknownCents + aggregateCents + openingCents
+    val totalCents: Long get() = SafeMoneyMath.addExact(
+        SafeMoneyMath.addExact(unknownCents, aggregateCents), openingCents
+    )
 }
 
 internal suspend fun MonertiaRepository.m6AbsorbForNewLegacyPlan(
@@ -936,7 +938,7 @@ internal fun m6MonthlyRows(product: CreditProductState): List<MonthlyScheduleIte
     return rows.groupBy { it.first }.toSortedMap().map { (due, list) ->
         MonthlyScheduleItem(
             periodKey = MonthlyCreditSchedule.periodKey(due), dueEpochDay = due,
-            amountCents = list.sumOf { it.second }
+            amountCents = list.sumExactOf { it.second }
         )
     }
 }
@@ -1141,7 +1143,9 @@ private suspend fun MonertiaRepository.recordLegacyPlanDetailedInTx(
         productId = creditAccountId, amountCents = totalDueCents,
         deltaBeforeForUnknown = product.deltaCents, label = "补录金额", now = now
     )
-    val deltaAfter = product.deltaCents + absorb.totalCents - totalDueCents
+    val deltaAfter = SafeMoneyMath.subExact(
+        SafeMoneyMath.addExact(product.deltaCents, absorb.totalCents), totalDueCents
+    )
     check(deltaAfter >= minOf(product.deltaCents, 0L)) {
         "补录后待核差额异常（${Money.format(deltaAfter)}），已取消"
     }
@@ -1307,12 +1311,14 @@ private suspend fun MonertiaRepository.correctLegacyInTx(
             voidReason = "$reason（由新计划替代）", updatedAt = now
         )
     )
-    val deltaAfterVoid = deltaBefore + oldOutstanding
+    val deltaAfterVoid = SafeMoneyMath.addExact(deltaBefore, oldOutstanding)
     val absorb = m6AbsorbForNewLegacyPlan(
         productId = old.creditAccountId, amountCents = totalDueCents,
         deltaBeforeForUnknown = deltaAfterVoid, label = "修正金额", now = now
     )
-    val deltaAfter = deltaAfterVoid + absorb.totalCents - totalDueCents
+    val deltaAfter = SafeMoneyMath.subExact(
+        SafeMoneyMath.addExact(deltaAfterVoid, absorb.totalCents), totalDueCents
+    )
     require(deltaAfter >= 0L) {
         "修正后欠款解释仍超过当前欠款（待核差额 ${Money.format(deltaAfter)}）；请先核对其他计划/账单"
     }
@@ -1434,7 +1440,7 @@ private fun scheduleHash(productId: Long, dueDay: Int, totalCents: Long, rows: L
 
 internal fun m6MergeScheduleRows(rows: List<ScheduleImportRow>): List<ScheduleImportRow> {
     val merged = rows.groupBy { it.periodKey.trim() }
-        .map { (key, list) -> ScheduleImportRow(key, list.sumOf { it.amountCents }) }
+        .map { (key, list) -> ScheduleImportRow(key, list.sumExactOf { it.amountCents }) }
         .filter { it.amountCents > 0L }
         .sortedBy { it.periodKey }
     for (row in merged) {
@@ -1460,7 +1466,7 @@ internal fun m6ValidateSchedule(
     require(dueDay in 1..31) { "到期日需为 1–31 日" }
     val merged = m6MergeScheduleRows(rows)
     require(merged.isNotEmpty()) { "请至少填写一个有效月份与金额" }
-    val scheduleSum = merged.sumOf { it.amountCents }
+    val scheduleSum = merged.sumExactOf { it.amountCents }
     require(totalCents >= scheduleSum) {
         "月份合计 ${Money.format(scheduleSum)} 超过总待还 ${Money.format(totalCents)}"
     }
@@ -1509,7 +1515,9 @@ private suspend fun MonertiaRepository.importScheduleInTxLegacy(
     val oldAgg = m6AggregateOutstanding(productId)
     val openOut = m6OpeningOutstanding(productId)
     val deltaBefore = product.deltaCents
-    val room = maxOf(0L, deltaBefore) + oldAgg + openOut
+    val room = SafeMoneyMath.addExact(
+        SafeMoneyMath.addExact(maxOf(0L, deltaBefore), oldAgg), openOut
+    )
     if (v.scheduleSum > room) {
         val msg = "冲突：当前欠款已被其他账单/分期解释（未解释 ${Money.format(maxOf(0L, deltaBefore))}、" +
             "上次导入排期 ${Money.format(oldAgg)}、期初本期应还 ${Money.format(openOut)}），" +
@@ -1520,7 +1528,7 @@ private suspend fun MonertiaRepository.importScheduleInTxLegacy(
             absorbedOpeningCents = 0L
         )
     }
-    val freeRoom = maxOf(0L, deltaBefore) + oldAgg
+    val freeRoom = SafeMoneyMath.addExact(maxOf(0L, deltaBefore), oldAgg)
     val openCap = minOf(openOut, maxOf(0L, v.scheduleSum - freeRoom))
     // 记录被冲减的期初应还账单（供撤销导入时恢复）。
     val opening = m6OpeningBillOf(db.creditBillDao().getByAccount(productId))
@@ -1575,7 +1583,9 @@ private suspend fun MonertiaRepository.importScheduleInTxLegacy(
     )
     db.appMetaDao().upsert(AppMetaEntity(metaKey, planId.toString()))
     reconcileObligations(now)
-    val deltaAfter = deltaBefore + oldAgg + actualOpen - v.scheduleSum
+    val deltaAfter = SafeMoneyMath.subExact(
+        SafeMoneyMath.addExact(SafeMoneyMath.addExact(deltaBefore, oldAgg), actualOpen), v.scheduleSum
+    )
     db.auditDao().insert(
         AuditEventEntity(
             at = now, action = AuditAction.CREATE.name, entityType = "credit_installment_plan",
@@ -1772,7 +1782,7 @@ private suspend fun MonertiaRepository.undoImportedSchedulePlanLegacy(
         // 撤销导入恢复期初应还的金额：不能超过“当前仍由本聚合排期解释的未还额”。
         // 若聚合排期已被补录明细吸收了一部分（含被吸收为 0 元壳），被吸收部分已由明细解释，
         // 恢复金额 = min(导入时冲减的期初额, 当前聚合剩余未还额)，保证撤销后 Δ 仍为 0 / 不产生重复计入。
-        val currentAggregateOutstanding = periods.sumOf { p ->
+        val currentAggregateOutstanding = periods.sumExactOf { p ->
             if (p.status == InstallmentPeriodStatus.VOIDED.name) 0L
             else {
                 val adj = activePeriodAdjustment(p.id)

@@ -6,6 +6,7 @@ import com.monertia.core.credit.CreditEngine
 import com.monertia.core.credit.MonthlyCreditSchedule
 import com.monertia.core.model.*
 import com.monertia.core.model.SafeMoneyMath.sumExactOf
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.YearMonth
@@ -161,14 +162,14 @@ internal suspend fun MonertiaRepository.m6PlanUsageRefs(
         if (pAlloc.isNotEmpty()) {
             refs += CreditCorrectionRef(
                 "PERIOD_ALLOCATION", pAlloc.first().id,
-                "第 ${offset + p.periodIndex} 期存在活动还款分配 ${Money.format(pAlloc.sumOf { it.amountCents })}"
+                "第 ${offset + p.periodIndex} 期存在活动还款分配 ${Money.format(pAlloc.sumExactOf { it.amountCents })}"
             )
         }
         val pAdj = activeAdj.filter { it.periodId == p.id }
         if (pAdj.isNotEmpty()) {
             refs += CreditCorrectionRef(
                 "ADJUSTMENT", pAdj.first().id,
-                "第 ${offset + p.periodIndex} 期存在退款/纠错调整 ${Money.format(pAdj.sumOf { it.amountCents })}"
+                "第 ${offset + p.periodIndex} 期存在退款/纠错调整 ${Money.format(pAdj.sumExactOf { it.amountCents })}"
             )
         }
     }
@@ -176,7 +177,7 @@ internal suspend fun MonertiaRepository.m6PlanUsageRefs(
     if (planAdj.isNotEmpty()) {
         refs += CreditCorrectionRef(
             "ADJUSTMENT", planAdj.first().id,
-            "计划存在退款/纠错调整 ${Money.format(planAdj.sumOf { it.amountCents })}"
+            "计划存在退款/纠错调整 ${Money.format(planAdj.sumExactOf { it.amountCents })}"
         )
     }
     for (f in feeLinks) {

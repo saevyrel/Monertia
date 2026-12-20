@@ -1,6 +1,6 @@
 package com.monertia.core.notification
 
-import kotlin.math.abs
+import com.monertia.core.model.TimeX
 
 /**
  * 通知入库决策（纯函数，不写库）。
@@ -551,11 +551,11 @@ object NotificationDecisions {
             val manualEntry = candidate.isManualEntry ||
                 (candidate.sourceCount == 0 && !hasWalletSource(candidate) && !hasBankSource(candidate) && !hasCarrierSource(candidate))
             if (manualEntry) {
-                if (abs(at - candidate.occurredAt) > MANUAL_MATCH_WINDOW_MS) return@mapNotNull null
+                if (!TimeX.withinMillis(at, candidate.occurredAt, MANUAL_MATCH_WINDOW_MS)) return@mapNotNull null
             } else {
                 if (candidateOwnsSameRole(candidate, roleValue)) return@mapNotNull null
                 val window = windowMillis(roleValue, candidate) ?: return@mapNotNull null
-                if (abs(at - candidate.occurredAt) > window) return@mapNotNull null
+                if (!TimeX.withinMillis(at, candidate.occurredAt, window)) return@mapNotNull null
             }
             if (!directionCompatible(parsed.directionHint, candidate.direction)) return@mapNotNull null
             if (!merchantCompatible(parsed.merchant, candidate.merchant)) return@mapNotNull null
@@ -676,7 +676,7 @@ object NotificationDecisions {
             parsed.directionHint == DirectionHint.UNKNOWN || candidate.direction == DirectionHint.UNKNOWN -> 10
             else -> 0
         }
-        val dt = abs(notificationTime(captured) - candidate.occurredAt)
+        val dt = TimeX.distanceSaturated(notificationTime(captured), candidate.occurredAt)
         if (dt <= 60_000L) score += 10
         if (parsed.merchant != null && candidate.merchant != null) score += 10
         if (parsed.confidence >= AUTO_CREATE_CONFIDENCE) score += 10
@@ -742,7 +742,7 @@ object NotificationDecisions {
             }
             val pendingAmount = p.knownAmountCents
             if (amount != null && pendingAmount != null && amount != pendingAmount) return@mapNotNull null
-            if (abs(at - p.occurredAt) > CREDIT_EVIDENCE_ATTACH_WINDOW_MS) return@mapNotNull null
+            if (!TimeX.withinMillis(at, p.occurredAt, CREDIT_EVIDENCE_ATTACH_WINDOW_MS)) return@mapNotNull null
             if (meta.sourceRoles.contains(roleValue.name)) return@mapNotNull null
             // 兼容旧格式“信用产品：X”（未带来源 roles）：无法证明跨渠道时不合并，避免把同渠道两条通知并成一笔。
             if (meta.sourceRoles.isEmpty()) return@mapNotNull null
@@ -815,7 +815,7 @@ object NotificationDecisions {
             .filter { pending ->
                 val pendingAmount = pending.knownAmountCents
                 if (pendingAmount != null && pendingAmount != amount) return@filter false
-                if (abs(at - pending.occurredAt) > SELF_TRANSFER_ATTACH_WINDOW_MS) return@filter false
+                if (!TimeX.withinMillis(at, pending.occurredAt, SELF_TRANSFER_ATTACH_WINDOW_MS)) return@filter false
                 if (explicitSelfTransfer && newFlow != null) {
                     val pendingFlow = selfTransferFlow(pending.title + " " + pending.text)
                     // 充值流入与提现流出即使金额相同也不是同一笔，不互相附加
@@ -902,7 +902,8 @@ fun NotificationRecord.startsSeparateEvent(next: CapturedNotification, parsed: P
     if (next.source == CaptureSource.SMS) return contentHash != NotificationIdentity.contentHash(next)
     if (next.source != CaptureSource.NOTIFICATION) return false
     if (parsed.kind == ParsedKind.NEUTRAL_EVIDENCE)
-        return parse.kind != parsed.kind || parse.amountCents != parsed.amountCents || next.postTime - postTime > 180_000L
+        return parse.kind != parsed.kind || parse.amountCents != parsed.amountCents ||
+            TimeX.distanceSaturated(next.postTime, postTime) > 180_000L
     if (parsed.kind != ParsedKind.TRANSACTION && parsed.kind != ParsedKind.PENDING_NO_AMOUNT) return false
     if (parse.kind != ParsedKind.TRANSACTION && parse.kind != ParsedKind.PENDING_NO_AMOUNT) return true
     // 尚未分流的同一次发布允许用展开详情更正解析结果。已处理的凭证不能这样改写。
@@ -922,5 +923,5 @@ fun NotificationRecord.startsSeparateEvent(next: CapturedNotification, parsed: P
     if (parse.kind == ParsedKind.TRANSACTION && parsed.kind == ParsedKind.TRANSACTION &&
         parsed.txKindHint in setOf(TxKindHint.CASH_EXPENSE, TxKindHint.INCOME, TxKindHint.CREDIT_EXPENSE) &&
         parse.hasAmount && parsed.hasAmount) return next.postTime != postTime
-    return next.postTime - postTime > 180_000L && parsed.hasAmount
+    return TimeX.distanceSaturated(next.postTime, postTime) > 180_000L && parsed.hasAmount
 }

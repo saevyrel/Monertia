@@ -75,10 +75,44 @@ class AppUpdateManagerTest {
         assertEquals("检查失败", com.monertia.app.ui.m5.screens.updateSheetLatestLabel(failed))
 
         val upToDate = unknown.copy(
-            latestTag = "v0.13.8",
+            latestTag = "v0.13.9",
             checkStatus = AppUpdateManager.UpdateCheckStatus.UP_TO_DATE
         )
         assertEquals("已是最新", com.monertia.app.ui.m5.screens.updateRowStatusLabel(upToDate))
-        assertEquals("v0.13.8", com.monertia.app.ui.m5.screens.updateSheetLatestLabel(upToDate))
+        assertEquals("v0.13.9", com.monertia.app.ui.m5.screens.updateSheetLatestLabel(upToDate))
+    }
+
+    @Test
+    fun exhaustedGithubQuotaProducesResetAwareMessage() {
+        val now = 1_797_770_000_000L
+        val message = AppUpdateManager.rateLimitMessage(
+            AppUpdateManager.HttpResponse(
+                code = 403,
+                body = "",
+                remaining = 0,
+                resetEpochSeconds = now / 1_000L + 61
+            ),
+            now
+        )
+        assertTrue(message.contains("API"))
+        assertTrue(message.contains("2"))
+    }
+
+    @Test
+    fun nonExhaustedForbiddenAndTooManyRequestsAreDistinguished() {
+        val forbidden = AppUpdateManager.rateLimitMessage(
+            AppUpdateManager.HttpResponse(code = 403, body = "", remaining = 10), 0L
+        )
+        val tooMany = AppUpdateManager.rateLimitMessage(
+            AppUpdateManager.HttpResponse(code = 429, body = "", retryAfterSeconds = 61), 0L
+        )
+        assertTrue(forbidden.contains("HTTP 403"))
+        assertTrue(tooMany.contains("2"))
+    }
+
+    @Test
+    fun manualCooldownIsLongerThanDuplicateClickWindow() {
+        assertEquals(600_000L, AppUpdateManager.MANUAL_CHECK_COOLDOWN_MS)
+        assertTrue(AppUpdateManager.AUTO_CHECK_INTERVAL_MS > AppUpdateManager.MANUAL_CHECK_COOLDOWN_MS)
     }
 }

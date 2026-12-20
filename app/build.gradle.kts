@@ -38,8 +38,8 @@ android {
         applicationId = "com.monertia.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 65
-        versionName = "0.13.8"
+        versionCode = 66
+        versionName = "0.13.9"
         if (providers.gradleProperty("monertiaArm64Only").orNull == "true") {
             ndk { abiFilters += "arm64-v8a" }
         }

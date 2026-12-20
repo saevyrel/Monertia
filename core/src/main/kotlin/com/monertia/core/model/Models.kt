@@ -1,5 +1,6 @@
 package com.monertia.core.model
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
@@ -31,6 +32,31 @@ object Money {
 }
 
 object TimeX {
+    /** Returns whether two epoch values are within [limit] without subtracting first.
+     * This remains correct for Long.MIN_VALUE/Long.MAX_VALUE, where a - b can wrap.
+     */
+    fun withinMillis(a: Long, b: Long, limit: Long): Boolean {
+        require(limit >= 0L)
+        val low = if (b < Long.MIN_VALUE + limit) Long.MIN_VALUE else b - limit
+        val high = if (b > Long.MAX_VALUE - limit) Long.MAX_VALUE else b + limit
+        return a in low..high
+    }
+
+    fun minusClamped(value: Long, amount: Long): Long {
+        require(amount >= 0L)
+        return if (value < Long.MIN_VALUE + amount) Long.MIN_VALUE else value - amount
+    }
+
+    fun plusClamped(value: Long, amount: Long): Long {
+        require(amount >= 0L)
+        return if (value > Long.MAX_VALUE - amount) Long.MAX_VALUE else value + amount
+    }
+
+    fun distanceSaturated(a: Long, b: Long): Long {
+        val distance = BigInteger.valueOf(a).subtract(BigInteger.valueOf(b)).abs()
+        return if (distance > BigInteger.valueOf(Long.MAX_VALUE)) Long.MAX_VALUE else distance.toLong()
+    }
+
     fun startOfDay(epochMillis: Long, zone: ZoneId): Long =
         Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
             .atStartOfDay(zone).toInstant().toEpochMilli()
@@ -357,8 +383,8 @@ data class BudgetSnapshot(
 ) {
     /** 三档使用实际可用资金。尚未启用三档的历史周期沿用原跑道。 */
     val runwayFundsCents: Long get() = if (forward != null) m6AvailableCents else aPlanCents
-    val creditOutstandingCents: Long get() = creditAccounts.sumOf { it.outstandingCents }
-    val creditPrepaidCents: Long get() = creditAccounts.sumOf { it.prepaidCents }
+    val creditOutstandingCents: Long get() = creditAccounts.sumExactOf { it.outstandingCents }
+    val creditPrepaidCents: Long get() = creditAccounts.sumExactOf { it.prepaidCents }
     val deficitCents: Long get() = if (remainingCents < 0) -remainingCents else 0L
 }
 

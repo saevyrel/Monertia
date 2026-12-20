@@ -38,7 +38,7 @@ private suspend fun MonertiaRepository.inspectReceipt(request: ReceiptRequest): 
     val transactions = db.transactionDao().getAll().filter { it.status == TxStatus.POSTED.name }
     val existing = transactions.firstOrNull { tx -> refs.any { it.txId == tx.id } }
     fun nearby(value: Long) = Instant.ofEpochMilli(value).atZone(zone).toLocalDate() == time.toLocalDate() ||
-        kotlin.math.abs(value - at) <= 300_000L
+        TimeX.withinMillis(value, at, 300_000L)
     fun stamp(value: Long) = Instant.ofEpochMilli(value).atZone(zone).format(receiptClock)
     val accountNames = db.accountDao().getAll().associate { it.id to it.name }
     val candidates = buildList {

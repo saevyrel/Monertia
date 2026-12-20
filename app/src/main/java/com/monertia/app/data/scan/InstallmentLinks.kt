@@ -3,6 +3,7 @@ package com.monertia.app.data.scan
 import androidx.room.withTransaction
 import com.monertia.app.data.*
 import com.monertia.core.model.AccountKind
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -50,7 +51,7 @@ internal suspend fun MonertiaRepository.savedInstallments(): List<SavedLink> = d
     val saved = links()
     if (saved.isEmpty()) return@withTransaction emptyList()
     val periods = db.creditPeriodDao().getAll().associateBy { it.id }
-    val totals = saved.flatMap { it.parts }.groupBy { it.period }.mapValues { it.value.sumOf { p -> p.amount } }
+    val totals = saved.flatMap { it.parts }.groupBy { it.period }.mapValues { it.value.sumExactOf { p -> p.amount } }
     val active = saved.map { it.account }.distinct().flatMap { m6AggregatePlans(it) }.map { it.id }.toSet()
     saved.map { link ->
         SavedLink(link, link.plan !in active || link.parts.any { row ->
@@ -67,7 +68,7 @@ private suspend fun MonertiaRepository.checkParts(accountId: Long, draft: PartDr
         "请选择有效信用账户"
     }
     require(draft.open.isNotEmpty() && draft.open.all { it.cents > 0 } &&
-        draft.rows.sumOf { it.cents } == draft.principal + draft.fee &&
+        draft.rows.sumExactOf { it.cents } == draft.principal + draft.fee &&
         draft.rows.map { it.day }.distinct().size == draft.rows.size) { "期次或金额不完整，无法关联" }
     val saved = savedInstallments()
     require(saved.none { it.link.key == LINK + draft.identity }) { "同一分期已关联，请查看已关联明细。" }
@@ -85,7 +86,7 @@ private suspend fun MonertiaRepository.checkParts(accountId: Long, draft: PartDr
         val p = periods.singleOrNull { it.dueDate == day }
             ?: error("${row.day} 没有唯一匹配的还款日，请核对月表。")
         require(p.includedInBillId == null && p.paidCents == 0L) { "${row.day} 已出账或有还款，请先核对。" }
-        val taken = used.flatMap { it.link.parts }.filter { it.period == p.id }.sumOf { it.amount }
+        val taken = used.flatMap { it.link.parts }.filter { it.period == p.id }.sumExactOf { it.amount }
         val left = p.totalDueCents - activePeriodAdjustment(p.id) - taken - row.cents
         require(left >= 0) { "${row.day} 剩余可关联金额不足，请检查重复或退款。" }
         val sheet = details.singleOrNull { it.draft.due == row.day }

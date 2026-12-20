@@ -3,6 +3,7 @@ package com.monertia.app.data
 import com.monertia.core.ledger.Transactions
 import com.monertia.core.ledger.Allocations
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 // 在原写事务内检查，不能依赖详情页先前显示的可退金额。
 internal suspend fun MonertiaRepository.requireNoCashRefunds(id: Long) {
@@ -35,7 +36,7 @@ internal suspend fun MonertiaRepository.allocateRemainingRefund(tx: LedgerTransa
             require(left == 0L) { "历史退款与原资金来源不一致，请先核对。" }
         }
     }
-    require(tx.amountCents in 1..limit && remaining.sumOf { it.amountCents } == limit) {
+    require(tx.amountCents in 1..limit && remaining.sumExactOf { it.amountCents } == limit) {
         "退款合计超过原支出或分配异常，请重新核对可退金额。"
     }
     val basis = original.copy(amountCents = limit, allocations = remaining)

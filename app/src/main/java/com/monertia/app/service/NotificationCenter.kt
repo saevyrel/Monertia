@@ -34,7 +34,8 @@ import java.util.concurrent.ConcurrentHashMap
  *   view, no bitmap card, no self-drawn header: the system app header already shows "Monertia" (brand M small
  *   icon), so there is no duplicate brand and no nested card. Copy comes from [M6LiveCopy] (pure, testable).
  *   Tap opens Today (`M5Links.PAGE_TODAY`).
- * - **Receipt** (`monertia_receipt`): event-based silent receipt after auto capture; keeps `EXTRA_OPEN_TX`.
+ * - **Receipt** (`monertia_receipt_v2`): event-based ordinary notification after an automatic financial
+ *   change; it is dismissible, uses the normal lock-screen channel, and keeps `EXTRA_OPEN_TX`.
  * - **Pending** (`monertia_pending`): silent notification per open pending; tap opens Inbox
  *   (`M5Links.EXTRA_OPEN_PAGE = "inbox"`); reconciled on every state update, cancelled when resolved.
  *
@@ -44,14 +45,16 @@ import java.util.concurrent.ConcurrentHashMap
  *   `monertia_status_v2` (IMPORTANCE_DEFAULT, sound null, vibration off, lights off, badge off,
  *   lockscreen visibility PRIVATE) and, on refresh/upgrade, cancels the old-channel Live and deletes the old
  *   channel. IMPORTANCE_DEFAULT is still below heads-up (that needs HIGH) and the channel is sound/vibration
- *   free; [NotificationCompat.Builder.setSilent] + onlyAlertOnce + defaults 0 keep updates quiet.
+ *   free; onlyAlertOnce + channel defaults 0 keep updates quiet while the notification remains eligible for lock-screen presentation.
  * - A new channel id is required exactly because importance/lockscreen visibility are immutable; users who
  *   manually lower the v2 channel to "silent"/"off" will again lose lock-screen display — the in-app
  *   "通知与锁屏" guide shows the live channel state and opens the system channel settings.
  * - `publicVersion` is a normal notification built with the same native API. Android uses it **only on a
  *   secure lock screen**; on an insecure lock screen (swipe only) Android shows the main content regardless of
- *   lockPrivacy. OEM lock screens (OriginOS etc.) may additionally hide/allow notifications by their own
- *   switches, and DND can hide lock-screen notifications while it is on. No custom lock UI or overlay is used.
+ *   lockPrivacy. OEM lock screens (including OriginOS) may additionally hide/allow ongoing notifications by
+ *   their own rules. A financial change also posts the ordinary Receipt notification, which is the fallback
+ *   lock-screen reminder on systems that do not show an ongoing foreground-service notification. No custom
+ *   lock UI or overlay is used.
  *
  * Privacy is resolved before posting ([M6LiveCopy] / [M6InstantCopy]):
  * - `hideAmounts` (global) forces HIDDEN on every surface: Live, receipt, pending, widgets.
@@ -72,7 +75,11 @@ object NotificationCenter {
 
     const val CHANNEL_ALERT = "monertia_alert"
     const val CHANNEL_PENDING = "monertia_pending"
-    const val CHANNEL_RECEIPT = "monertia_receipt"
+    /** Ordinary, dismissible financial-event channel. The v2 id upgrades installs that had a LOW channel. */
+    const val CHANNEL_RECEIPT = "monertia_receipt_v2"
+
+    /** Previous LOW/silent receipt channel. It is removed during channel migration. */
+    const val LEGACY_CHANNEL_RECEIPT = "monertia_receipt"
 
     /** Stable ongoing Live notification id (also the foreground-service notification id). */
     const val ID_STATUS = 5101
@@ -152,16 +159,14 @@ object NotificationCenter {
             }
         )
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_RECEIPT, "记账回执", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "自动记账成功后的低打扰回执，可关闭；点按直达对应交易"
+            NotificationChannel(CHANNEL_RECEIPT, "账务变动", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "发生消费、收入、退款或还款等钱财变动时发送的普通通知；可在锁屏查看并点按核对"
                 setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-                enableLights(false)
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
         )
         migrateLegacyStatusChannel(manager)
+        migrateLegacyReceiptChannel(manager)
     }
 
     /**
@@ -179,6 +184,21 @@ object NotificationCenter {
             runCatching { manager.cancel(ID_STATUS) }
         }
         runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_STATUS) }
+    }
+
+    /**
+     * The old receipt channel was LOW and explicitly silent, which made it easy for OEM lock screens to hide.
+     * Channel importance is immutable, so use a new ordinary DEFAULT channel. Existing old receipts are removed
+     * during migration because they cannot be upgraded in place and will be recreated only for new events.
+     */
+    private fun migrateLegacyReceiptChannel(manager: NotificationManager) {
+        val legacy = runCatching { manager.getNotificationChannel(LEGACY_CHANNEL_RECEIPT) }.getOrNull() ?: return
+        runCatching {
+            manager.activeNotifications
+                .filter { it.tag?.startsWith(TAG_RECEIPT_PREFIX) == true && it.notification.channelId == LEGACY_CHANNEL_RECEIPT }
+                .forEach { manager.cancel(it.tag, it.id) }
+        }
+        runCatching { manager.deleteNotificationChannel(legacy.id) }
     }
 
     // ---------------------------------------------------------------- intents
@@ -242,7 +262,7 @@ object NotificationCenter {
     /**
      * Standard native notification builder for Live: no custom content/big content view. The system template
      * supplies the app header (small icon + "Monertia" + time), native title/text, BigText expansion and the
-     * system progress bar. `setSilent(true)` + onlyAlertOnce + defaults 0 keep updates quiet; the channel is
+     * system progress bar. onlyAlertOnce plus the channel's no-sound settings keep updates quiet; the channel is
      * IMPORTANCE_DEFAULT with sound null / vibration off, so there is no sound, vibration or heads-up.
      */
     private fun liveBuilder(
@@ -260,7 +280,11 @@ object NotificationCenter {
             .setColor(colors.accent.toArgb())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            // Keep this notification ongoing and non-dismissible. Do not force the
+            // framework's silent flag here. OriginOS may omit explicitly-silent
+            // ongoing notifications from the lock screen even when the channel is
+            // enabled for lock-screen display. The channel still has no sound,
+            // vibration or lights, and onlyAlertOnce keeps updates quiet.
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -333,7 +357,7 @@ object NotificationCenter {
         main.title, main.text, pub.title, pub.text
     ).joinToString("|")
 
-    /** Native event/receipt builder: standard title/text/BigText; no custom content view. */
+    /** Native event/receipt builder: ordinary dismissible title/text/BigText; no custom content view. */
     private fun instantBuilder(
         context: Context,
         channel: String,
@@ -348,8 +372,8 @@ object NotificationCenter {
         .setColor(colors.accent.toArgb())
         .setAutoCancel(true)
         .setOnlyAlertOnce(true)
-        .setSilent(true)
-        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setSilent(false)
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setCategory(NotificationCompat.CATEGORY_EVENT)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setContentIntent(pi)
@@ -378,7 +402,7 @@ object NotificationCenter {
     }
 
     /**
-     * Silent auto-capture receipt. Existing call sites keep the signature `(context, state, txId)`.
+     * Ordinary auto-capture receipt. Existing call sites keep the signature `(context, state, txId)`.
      * Respects `state.receiptEnabled`; tap deep-links to the transaction via `EXTRA_OPEN_TX`.
      * Global hide → generic copy; lockPrivacy shapes the public version (FULL same / STATE_ONLY generic /
      * HIDDEN minimal).

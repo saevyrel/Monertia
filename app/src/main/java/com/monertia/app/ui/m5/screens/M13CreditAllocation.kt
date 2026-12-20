@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -43,11 +45,11 @@ internal fun ProductCreditActions(
         M13Group(Modifier.padding(top = 12.dp)) {
             M13Fact("待分配款",M5Format.yuan(product.unallocatedCents),
                 if (rows.isEmpty()) "暂无可接收的账单或期次" else "已还款或退款 · 分配时现金不变",first = true)
-            val near = rows.filter { it.first.inWindow }.sumOf { it.second }
+            val near = rows.filter { it.first.inWindow }.sumExactOf { it.second }
             if (near > 0) M13Fact("应用到近期",M5Format.yuan(near)) {
                 showDistribution(false,review,repo,scope,ui)
             }
-            if (rows.any { !it.first.inWindow }) M13Fact("提前还到未来",M5Format.yuan(rows.sumOf { it.second }),
+            if (rows.any { !it.first.inWindow }) M13Fact("提前还到未来",M5Format.yuan(rows.sumExactOf { it.second }),
                 if (near > 0) "含近期 ${M5Format.yuan(near)}" else "抵扣后续应还") {
                 showDistribution(true,review,repo,scope,ui)
             }
@@ -92,7 +94,7 @@ private fun showDistribution(
     val title = if (future) "提前还到未来" else "应用到近期"
     val product = review.product
     val rows = product.distributionPreview(future)
-    val applied = rows.sumOf { it.second }
+    val applied = rows.sumExactOf { it.second }
     ui.sheet.showForm(title) { close ->
         val state by repo.dashboard.collectAsState()
         var busy by remember { mutableStateOf(false) }

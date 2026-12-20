@@ -211,11 +211,15 @@ class M6NativeNotificationBuildTest {
         assertFalse("v2 must not show a badge", v2.canShowBadge())
         assertEquals(Notification.VISIBILITY_PRIVATE, v2.lockscreenVisibility)
         assertFalse("v2 must not bypass DND", v2.canBypassDnd())
-        assertTrue(v2.description.contains("静默"))
+        assertTrue(v2.description.contains("锁屏"))
         // Other channels are kept.
         assertNotNull(nm.getNotificationChannel(NotificationCenter.CHANNEL_ALERT))
         assertNotNull(nm.getNotificationChannel(NotificationCenter.CHANNEL_PENDING))
-        assertNotNull(nm.getNotificationChannel(NotificationCenter.CHANNEL_RECEIPT))
+        val receipt = nm.getNotificationChannel(NotificationCenter.CHANNEL_RECEIPT)
+        assertNotNull(receipt)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, receipt!!.importance)
+        assertTrue(receipt.description.contains("钱财变动"))
+        assertNull(nm.getNotificationChannel(NotificationCenter.LEGACY_CHANNEL_RECEIPT))
     }
 
     @Test fun migrationIsIdempotentAndDoesNotCancelV2() {
@@ -257,7 +261,10 @@ class M6NativeNotificationBuildTest {
         // Quiet, in-place, ongoing, no badge/defaults, subtle accent color.
         assertTrue("ongoing", n.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertTrue("onlyAlertOnce", n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
-        assertEquals("silent group from setSilent(true)", "silent", n.group)
+        // The live notification must remain ongoing, but it must not be marked
+        // explicitly silent because OriginOS may hide such notifications from
+        // the lock screen. The channel still controls sound and vibration.
+        assertTrue("not explicitly silent", n.group != "silent")
         assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
         assertEquals(0, n.defaults)
         assertEquals(com.monertia.app.ui.m5.theme.m5Colors(0, false).accent.toArgb(), n.color)
@@ -541,6 +548,24 @@ class M6NativeNotificationBuildTest {
             assertFalse(field.contains("23.45"))
             assertFalse(field.contains("Luckin"))
         }
+    }
+
+    @Test fun ongoingStatusStaysInNotificationShadeAlongsideReceiptFallback() {
+        val s = state(budget(planCents = 10_000L, usedCents = 3_250L, runwayDays = 15))
+
+        // A financial event must not replace or cancel the persistent budget status.
+        NotificationCenter.updateStatus(context, s)
+        NotificationCenter.notifyReceipt(context, s, 9L)
+
+        val live = shadowOf(nm).getNotification(NotificationCenter.ID_STATUS)
+        val receipt = shadowOf(nm).getNotification("receipt:9", 5209)
+        assertNotNull("budget status must remain posted", live)
+        assertNotNull("financial event must have an ordinary fallback", receipt)
+        assertEquals(NotificationCenter.CHANNEL_STATUS_V2, live!!.channelId)
+        assertEquals(NotificationCenter.CHANNEL_RECEIPT, receipt!!.channelId)
+        assertTrue("budget status remains ongoing in the notification shade", live.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue("budget status remains non-dismissible", live.flags and Notification.FLAG_AUTO_CANCEL == 0)
+        assertTrue("receipt is dismissible", receipt.flags and Notification.FLAG_AUTO_CANCEL != 0)
     }
 
     @Test fun pendingIsNativeDeepLinksToInboxAndUpdatesPrivacyInPlace() {

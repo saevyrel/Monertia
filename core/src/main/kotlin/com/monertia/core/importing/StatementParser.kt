@@ -26,6 +26,8 @@
  */
 package com.monertia.core.importing
 
+import com.monertia.core.model.TimeX
+
 /**
  * 微信/支付宝官方账单解析器（纯 JDK + 现有 core 模型，无 Android 依赖、不写文件、不联网）。
  *
@@ -508,7 +510,7 @@ object StatementParser {
             val coverIdx = coverCandidates.minWithOrNull(
                 compareBy<Int>(
                     { if (resolved[it].orderId == expense.orderId) 0 else 1 },
-                    { kotlin.math.abs(resolved[it].occurredAt - expense.occurredAt) }
+                    { TimeX.distanceSaturated(resolved[it].occurredAt, expense.occurredAt) }
                 )
             )
             if (coverIdx != null) {
@@ -539,7 +541,7 @@ object StatementParser {
             val refund = resolved[idx]
             if (refundOf.containsKey(idx)) continue
             val sameOrder = expenses.filter { it.orderId == refund.orderId }
-            var match = sameOrder.minByOrNull { kotlin.math.abs(it.occurredAt - refund.occurredAt) }
+            var match = sameOrder.minByOrNull { TimeX.distanceSaturated(it.occurredAt, refund.occurredAt) }
             if (match == null) {
                 val byCounterparty = expenses.filter { expense ->
                     StatementClassifier.counterpartiesMatch(expense.counterparty, refund.counterparty) &&
@@ -547,7 +549,7 @@ object StatementParser {
                             expense.refundAmountCents == refund.amountCents) &&
                         StatementClassifier.withinRefundWindow(expense.occurredAt, refund.occurredAt)
                 }
-                match = byCounterparty.minByOrNull { kotlin.math.abs(it.occurredAt - refund.occurredAt) }
+                match = byCounterparty.minByOrNull { TimeX.distanceSaturated(it.occurredAt, refund.occurredAt) }
             }
             if (match != null) {
                 refundOf[idx] = match.orderId

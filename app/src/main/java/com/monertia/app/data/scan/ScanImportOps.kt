@@ -10,6 +10,7 @@ import com.monertia.app.data.importCreditSchedule
 import com.monertia.app.data.previewCreditScheduleImport
 import com.monertia.app.data.undoImportedSchedule
 import com.monertia.core.model.CreditProductType
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import java.time.YearMonth
 
 /**
@@ -94,7 +95,7 @@ object ScanImportOps {
         val total = verification.baseTotalCents
             ?: error("缺少应解释总额；请先补充「全部待还」或选择已有产品")
         require(total >= 0L) { "应解释总额不能为负" }
-        val scheduleSum = rows.sumOf { it.amountCents }
+        val scheduleSum = rows.sumExactOf { it.amountCents }
         // 在新建账户之前复核，避免残缺草稿产生孤立欠款。
         require(scheduleSum == (verification.chosenTotalCents ?: total) && verification.incompleteReason == null) {
             "月份合计与待还金额不一致，请补齐排期后重试"

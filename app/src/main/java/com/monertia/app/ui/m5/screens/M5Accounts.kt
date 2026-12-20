@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -62,7 +64,7 @@ fun M5AccountsScreen(state: DashboardState, repo: MonertiaRepository, scope: Cor
     var showArchived by rememberSaveable { mutableStateOf(false) }
     val cash = state.accountViews.filter { it.kind == AccountKind.CASH && !it.archived }
     val archived = state.accountViews.filter { it.archived }
-    val total = state.budget?.cashCents ?: cash.sumOf { it.balanceCents }
+    val total = state.budget?.cashCents ?: cash.sumExactOf { it.balanceCents }
     M5DataChildPage("账户与对账", ui.back, footer = {
         M13Footer {
             M13FooterAction("添加现金账户") {
@@ -232,7 +234,7 @@ private fun AddAccountSheetContent(
     val initial = if (initialText.isBlank()) 0L else M5Format.parseYuan(initialText)
     val cash = state.accountViews.filter { it.kind == AccountKind.CASH && !it.archived }
     val external = !hasCash || source == AddAccountSource.EXTERNAL
-    val total = state.budget?.cashCents ?: cash.sumOf { it.balanceCents }
+    val total = state.budget?.cashCents ?: cash.sumExactOf { it.balanceCents }
     val hint = when {
         name.isBlank() -> "请填写账户名称"
         initial == null -> "请输入有效的初始余额，最多两位小数"

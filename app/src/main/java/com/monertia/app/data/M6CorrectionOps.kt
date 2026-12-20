@@ -368,7 +368,7 @@ suspend fun MonertiaRepository.suggestTransferCorrectionAccounts(
     require(incomeTx.amountCents == expenseTx.amountCents) {
         "两笔金额不一致（收入 ${Money.format(incomeTx.amountCents)}，支出 ${Money.format(expenseTx.amountCents)}），不能合并为一笔内部转账"
     }
-    val gap = kotlin.math.abs(incomeTx.occurredAt - expenseTx.occurredAt)
+    val gap = TimeX.distanceSaturated(incomeTx.occurredAt, expenseTx.occurredAt)
     require(gap <= TRANSFER_PAIR_MAX_GAP_MS) {
         "两笔记录相隔约 ${"%.1f".format(gap / 3_600_000.0)} 小时，超过 24 小时，不像同一笔误记；请核对后分别处理（可在账本手动补记一笔内部转账并撤销原记录）"
     }
@@ -406,7 +406,7 @@ suspend fun MonertiaRepository.suggestTransferCorrectionAccounts(
 suspend fun MonertiaRepository.findTransferCorrectionCandidates(
     now: Long = System.currentTimeMillis()
 ): List<TransferCorrectionCandidate> {
-    val since = now - CANDIDATE_LOOKBACK_MS
+    val since = TimeX.minusClamped(now, CANDIDATE_LOOKBACK_MS)
     val allTxs = db.transactionDao().getAll()
     val rawCandidates = allTxs.filter {
         it.occurredAt >= since && it.status == TxStatus.POSTED.name && !it.historicalOnly &&
@@ -441,8 +441,8 @@ suspend fun MonertiaRepository.findTransferCorrectionCandidates(
     val out = mutableListOf<TransferCorrectionCandidate>()
     for (inc in incomes) {
         for (exp in expenses) {
-            val gap = kotlin.math.abs(inc.tx.occurredAt - exp.tx.occurredAt)
-            if (gap > TRANSFER_PAIR_MAX_GAP_MS) continue
+            if (!TimeX.withinMillis(inc.tx.occurredAt, exp.tx.occurredAt, TRANSFER_PAIR_MAX_GAP_MS)) continue
+            val gap = TimeX.distanceSaturated(inc.tx.occurredAt, exp.tx.occurredAt)
             if (inc.tx.amountCents != exp.tx.amountCents) continue
             if (inc.tx.amountCents <= 0L) continue
             val suggestion = suggestFromTo(
@@ -563,7 +563,7 @@ internal suspend fun MonertiaRepository.selfTransferCandidates(
         if (e.source != TxSource.AUTO.name) continue
         if (e.type != TxType.INCOME.name && e.type != TxType.EXPENSE_CASH.name) continue
         if (e.amountCents != pendingAmount) continue
-        val gap = kotlin.math.abs(e.occurredAt - pendingE.occurredAt)
+        val gap = TimeX.distanceSaturated(e.occurredAt, pendingE.occurredAt)
         if (gap > SELF_TRANSFER_REPLACE_WINDOW_MS) continue
         val tx = e.toDomain(postings[e.id].orEmpty(), allocations[e.id].orEmpty())
         if (validateCorrectableTx(tx, e, accounts, guard) != null) continue
@@ -1027,7 +1027,7 @@ private suspend fun MonertiaRepository.planCashPairCorrection(
     require(incomeTx.amountCents == expenseTx.amountCents) {
         "两笔金额不一致（收入 ${Money.format(incomeTx.amountCents)}，支出 ${Money.format(expenseTx.amountCents)}），不能合并为一笔内部转账"
     }
-    val gap = kotlin.math.abs(incomeTx.occurredAt - expenseTx.occurredAt)
+    val gap = TimeX.distanceSaturated(incomeTx.occurredAt, expenseTx.occurredAt)
     require(gap <= TRANSFER_PAIR_MAX_GAP_MS) {
         "两笔记录相隔约 ${"%.1f".format(gap / 3_600_000.0)} 小时，超过 24 小时，不像同一笔误记；请核对后分别处理（可在账本手动补记一笔内部转账并撤销原记录）"
     }
@@ -1105,7 +1105,7 @@ private suspend fun MonertiaRepository.planSelfTransferReplacement(
     val pendingAt = pendingE.occurredAt
     val transferAt = minOf(pendingAt, oldTx.occurredAt)
     require(transferAt <= now) { "转账时间不能晚于当前时间，请检查通知时间" }
-    val gap = kotlin.math.abs(oldTx.occurredAt - pendingAt)
+    val gap = TimeX.distanceSaturated(oldTx.occurredAt, pendingAt)
     require(gap <= SELF_TRANSFER_REPLACE_WINDOW_MS) {
         "已有自动记录与这条待确认相隔约 ${(gap / 60_000.0).toInt()} 分钟，超过 10 分钟，不像同一笔划转；请在账本核对后再处理"
     }

@@ -5,6 +5,7 @@ import com.monertia.core.credit.CreditEngine
 import com.monertia.core.credit.MonthlyCreditSchedule
 import com.monertia.core.ledger.LedgerEngine
 import com.monertia.core.ledger.Transactions
+import com.monertia.core.ledger.Allocations
 import com.monertia.core.model.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -268,5 +269,27 @@ class M813CoreReliabilityTest {
             halfMax,
             SafeMoneyMath.netExact(a = halfMax, plus = halfMax, minus = halfMax)
         )
+    }
+
+    @Test
+    fun deepAudit_timeWindowsAndAllocationAggregatesNeverWrap() {
+        val radii = listOf(0L, 1L, 120_000L, Long.MAX_VALUE)
+        val values = listOf(Long.MIN_VALUE, Long.MIN_VALUE + 1L, -1L, 0L, 1L, Long.MAX_VALUE - 1L, Long.MAX_VALUE)
+        for (a in values) for (b in values) for (radius in radii) {
+            val expected = java.math.BigInteger.valueOf(a)
+                .subtract(java.math.BigInteger.valueOf(b)).abs() <= java.math.BigInteger.valueOf(radius)
+            assertEquals("TimeX.withinMillis($a,$b,$radius)", expected, TimeX.withinMillis(a, b, radius))
+        }
+        assertEquals(Long.MAX_VALUE, TimeX.distanceSaturated(Long.MIN_VALUE, Long.MAX_VALUE))
+        assertEquals(Long.MIN_VALUE, TimeX.minusClamped(Long.MIN_VALUE, 1L))
+        assertEquals(Long.MAX_VALUE, TimeX.plusClamped(Long.MAX_VALUE, 1L))
+
+        val tooManySafeAmounts = List(10_000) { Allocation(funding = Funding.DAILY, amountCents = SafeMoneyMath.MAX_SAFE_AMOUNT_CENTS) }
+        try {
+            Allocations.total(tooManySafeAmounts)
+            fail("合法单项金额的超大聚合不得静默回绕")
+        } catch (_: ArithmeticException) {
+            // expected
+        }
     }
 }

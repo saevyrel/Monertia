@@ -308,10 +308,18 @@ class CaptureListenerService : NotificationListenerService() {
                     CaptureHealth.lastProbeOk.value = false
                     CaptureHealth.lastFailureReason.value = outcome.detail
                     if (active === service && service != null) {
-                        active = null
-                        ReconnectReview.hint.clear()
-                        ListenerCheck.reset()
-                        ListenerCheck.disconnected.value = System.currentTimeMillis()
+                        // A stale binder can leave the service instance alive while requestRebind()
+                        // silently has no effect. Ask Android to tear down this binding first,
+                        // then let the recovery loop issue a fresh requestRebind().
+                        runCatching { service.requestUnbind() }
+                        // onListenerConnected may win the race while requestUnbind is in flight.
+                        // Never clear a newer service instance or its health evidence.
+                        if (active === service) {
+                            active = null
+                            ReconnectReview.hint.clear()
+                            ListenerCheck.reset()
+                            ListenerCheck.disconnected.value = System.currentTimeMillis()
+                        }
                     }
                     CaptureHealth.connected.value = false
                     reconnectIfGranted(app)

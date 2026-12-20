@@ -1,6 +1,7 @@
 package com.monertia.app.data.scan
 
 import com.monertia.app.data.ScanDiffAction
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 /**
  * M6 截图导入：纯数据模型（不依赖 Android / DB / OCR 引擎）。
@@ -137,11 +138,11 @@ data class ScanMergeResult(
     /** 全部待还：只有一个候选值时确定；多个候选值视为冲突（需人工选择）。 */
     val parsedTotalCents: Long? get() = totalCandidates.singleOrNull()
     val totalConflict: Boolean get() = totalCandidates.size > 1
-    val refundPendingCents: Long get() = refunds.sumOf { it.amountCents }
+    val refundPendingCents: Long get() = refunds.sumExactOf { it.amountCents }
     val refundUnknownAmountCount: Int get() = refunds.count { it.amountCents <= 0L }
     val fullRefundCount: Int get() = refunds.count { it.fullRefund }
     val hasConsumptionDetailPage: Boolean get() = pageKinds.any { it == ScanPageKind.CONSUMPTION_DETAIL }
-    val monthSumCents: Long get() = billMonths.sumOf { it.amountCents }
+    val monthSumCents: Long get() = billMonths.sumExactOf { it.amountCents }
     val nonzeroMonthCount: Int get() = billMonths.count { it.amountCents > 0L }
 
     companion object {

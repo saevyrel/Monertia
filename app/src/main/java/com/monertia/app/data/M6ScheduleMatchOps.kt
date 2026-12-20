@@ -6,6 +6,7 @@ import com.monertia.core.credit.CreditRepaymentRule
 import com.monertia.core.credit.MonthlyCreditSchedule
 import com.monertia.core.credit.MonthlyScheduleItem
 import com.monertia.core.model.*
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -115,13 +116,13 @@ internal suspend fun MonertiaRepository.m6AutoIssueDueBills(now: Long) {
                 val refunded = db.transactionDao().getAll().filter {
                     it.type == TxType.REFUND_CREDIT.name && it.status == TxStatus.POSTED.name &&
                         it.refundOfTxId == tx.id
-                }.sumOf { it.amountCents }
+                }.sumExactOf { it.amountCents }
                 val contribution = maxOf(0L, tx.amountCents - tx.prepaidAppliedCents)
                 val remaining = maxOf(0L, contribution - refunded)
                 if (remaining > 0L) u.tx.id to remaining else null
             }
             if (drafts.isEmpty()) continue
-            val amount = drafts.sumOf { it.second }
+            val amount = drafts.sumExactOf { it.second }
             if (amount <= 0L) continue
             val billId = db.creditBillDao().insert(
                 CreditBillEntity(
@@ -280,7 +281,7 @@ private suspend fun MonertiaRepository.m6AnalyzeMonths(
         val ym = YearMonth.parse(row.periodKey)
         val targetDue = MonthlyCreditSchedule.clampDay(ym.year, ym.monthValue, dueDay).toEpochDay()
         val sources = (sourcesByMonth[row.periodKey] ?: emptyList()).sortedWith(m6SourceComparator())
-        val existingTotal = sources.sumOf { it.amountCents }
+        val existingTotal = sources.sumExactOf { it.amountCents }
         val status: ScheduleMonthStatus
         if (sources.isEmpty()) {
             status = ScheduleMonthStatus.NEW
@@ -332,7 +333,7 @@ private fun MonthAnalysis.toMatches(): List<ScheduleMonthMatch> = plans.map { p 
         importAmountCents = p.importAmountCents,
         importDueEpochDay = p.importDueEpochDay,
         status = p.status,
-        existingTotalCents = p.sources.sumOf { it.amountCents },
+        existingTotalCents = p.sources.sumExactOf { it.amountCents },
         existingDueEpochDays = p.sources.map { it.dueEpochDay }.distinct().sorted(),
         sourceCount = p.sources.size,
         canCorrect = p.canCorrect,
@@ -429,12 +430,12 @@ internal suspend fun MonertiaRepository.importScheduleV2InTx(
     val openOut = m6OpeningOutstanding(productId)
     val deltaBefore = product.deltaCents
     val newRows = analysis.newRows
-    val newSum = newRows.sumOf { it.first.amountCents }
+    val newSum = newRows.sumExactOf { it.first.amountCents }
     val corrMonths = analysis.plans.filter { it.selected }
     var corrDelta = 0L
     for (p in corrMonths) {
-        val old = p.sources.sumOf { it.amountCents }
-        corrDelta += p.importAmountCents - old
+        val old = p.sources.sumExactOf { it.amountCents }
+        corrDelta = SafeMoneyMath.addExact(corrDelta, SafeMoneyMath.subExact(p.importAmountCents, old))
     }
     // 预计算被校正计划的合计与本金变化（本金不得为负）。
     val planDeltas = mutableListOf<CorrPlanDelta>()
@@ -444,11 +445,13 @@ internal suspend fun MonertiaRepository.importScheduleV2InTx(
     for ((pid, ops) in periodOpsByPlan) {
         val plan = db.creditPlanDao().getById(pid) ?: error("分期计划不存在")
         var delta = 0L
-        for ((src, newAmount) in ops) delta += newAmount - src.amountCents
+        for ((src, newAmount) in ops) {
+            delta = SafeMoneyMath.addExact(delta, SafeMoneyMath.subExact(newAmount, src.amountCents))
+        }
         val oldTotal = plan.totalDueCents
-        val newTotal = oldTotal + delta
+        val newTotal = SafeMoneyMath.addExact(oldTotal, delta)
         val oldPrincipal = plan.principalCents
-        val newPrincipal = oldPrincipal + delta
+        val newPrincipal = SafeMoneyMath.addExact(oldPrincipal, delta)
         if (newPrincipal < 0L || newTotal < 0L) {
             return m6ConflictResult(
                 v, "无法按导入校正 ${plan.title}：校正后计划金额无效；本次不会写入任何改动",
@@ -476,9 +479,9 @@ internal suspend fun MonertiaRepository.importScheduleV2InTx(
         )
     }
     // 总账约束：corrDelta + newSum 不得超过 未解释 + 旧聚合 + 期初应还。
-    val available = deltaBefore + oldAgg - corrDelta
-    if (newSum > available + openOut) {
-        val need = corrDelta + newSum
+    val available = SafeMoneyMath.subExact(SafeMoneyMath.addExact(deltaBefore, oldAgg), corrDelta)
+    if (newSum > SafeMoneyMath.addExact(available, openOut)) {
+        val need = SafeMoneyMath.addExact(corrDelta, newSum)
         val msg = "冲突：本次校正与新增合计需解释 ${Money.format(need)}，超过当前可解释的欠款" +
             "（未解释 ${Money.format(maxOf(0L, deltaBefore))}、上次导入排期 ${Money.format(oldAgg)}、" +
             "期初本期应还 ${Money.format(openOut)}）；不会写入任何改动"
@@ -938,7 +941,7 @@ private suspend fun MonertiaRepository.undoScheduleBatch(
         if (blocked) {
             throw IllegalArgumentException("无法撤销：本次导入的排期已有还款、并入账单、退款/调整或手续费链接，请先处理对应记录；本次不会改动任何数据")
         }
-        currentAggregateOutstanding = periods.sumOf { p ->
+        currentAggregateOutstanding = periods.sumExactOf { p ->
             if (p.status == InstallmentPeriodStatus.VOIDED.name) 0L
             else {
                 val adj = activePeriodAdjustment(p.id)
@@ -1091,7 +1094,7 @@ private suspend fun MonertiaRepository.undoSchedulePlanLegacy(planId: Long, now:
     val absorbedOpening = note["absorbedOpening"]?.toLongOrNull() ?: 0L
     val openingBillId = note["openingBillId"]?.toLongOrNull()?.takeIf { it > 0L }
     val openingDueDay = note["openingDueDay"]?.toLongOrNull()?.takeIf { it > 0L }
-    val currentAggregateOutstanding = periods.sumOf { p ->
+    val currentAggregateOutstanding = periods.sumExactOf { p ->
         if (p.status == InstallmentPeriodStatus.VOIDED.name) 0L
         else {
             val adj = activePeriodAdjustment(p.id)

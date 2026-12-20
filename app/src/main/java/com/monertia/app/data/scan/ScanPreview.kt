@@ -1,6 +1,7 @@
 package com.monertia.app.data.scan
 
 import com.monertia.app.data.ScanDiffAction
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 /**
  * 导入前预览（M6.1 纯函数）：把合并/验算后的月份与已有产品的“其他分期/账单”“上次导入排期”对比。
@@ -209,11 +210,11 @@ object ScanPreviewBuilder {
             importedMonths.keys.filter { key -> inputRows.none { it.periodKey == key } }.sorted()
         } else emptyList()
         val otherKeys = otherMonths.filterValues { it.amountCents > 0L }.keys.sorted()
-        val otherTotal = otherMonths.values.sumOf { it.amountCents.coerceAtLeast(0L) }
+        val otherTotal = otherMonths.values.sumExactOf { it.amountCents.coerceAtLeast(0L) }
 
         // 本地保守提示：已有其他义务（按 CORRECT 调整后）+ 本次聚合 > 现有欠款 → 数据层 likely 拒绝（不写库）。
         val otherAfter = otherTotal + correctionDelta
-        val aggregateAfter = importRows.sumOf { it.amountCents }
+        val aggregateAfter = importRows.sumExactOf { it.amountCents }
         val willWrite = importRows.isNotEmpty() || correctionDelta != 0L
         var predictedConflict = false
         val messages = mutableListOf<String>()

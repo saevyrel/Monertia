@@ -1,6 +1,7 @@
 package com.monertia.app.data.scan
 
 import java.time.YearMonth
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
 
 /**
  * 多页/多图/手填的“按年月合并”层（纯函数，可单测）。
@@ -126,7 +127,7 @@ object ScheduleMerger {
 
     private fun mergeManualMonth(periodKey: String, rows: List<ScanMonthEntry>): MergedMonth {
         val pages = rows.map { it.pageIndex }.distinct().sorted()
-        val total = rows.sumOf { it.amountCents.coerceAtLeast(0L) }
+        val total = rows.sumExactOf { it.amountCents.coerceAtLeast(0L) }
         val isZero = total == 0L
         val candidate = MonthCandidate(total, pages, rows.size)
         return MergedMonth(

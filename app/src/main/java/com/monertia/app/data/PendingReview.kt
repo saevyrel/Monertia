@@ -3,7 +3,9 @@ package com.monertia.app.data
 import androidx.room.withTransaction
 import com.monertia.app.data.db.*
 import com.monertia.core.model.AuditAction
-import kotlin.math.abs
+import com.monertia.core.model.SafeMoneyMath.sumExactBigOf
+import com.monertia.core.model.TimeX
+import java.math.BigInteger
 
 /** 仅在收件箱打开时生成，提交时在同一事务内重新核实。 */
 @ConsistentCopyVisibility
@@ -40,9 +42,11 @@ internal suspend fun MonertiaDatabase.pendingReview(id: Long, now: Long, entered
         if (n.parseAmountCents != null && n.parseAmountCents != amount) compatible = false
         ref to n.updateVersion
     }
-    val matches = transactionDao().recoveryCandidates(amount, p.occurredAt - 120_000, p.occurredAt + 120_000)
+    val matches = transactionDao().recoveryCandidates(
+        amount, TimeX.minusClamped(p.occurredAt, 120_000L), TimeX.plusClamped(p.occurredAt, 120_000L)
+    )
         .filter { it.type == type && it.currency == "CNY" && !it.historicalOnly && it.reversalOfTxId == null }
-        .sortedBy { abs(it.occurredAt - p.occurredAt) }
+        .sortedBy { TimeX.distanceSaturated(it.occurredAt, p.occurredAt) }
     val accounts = if (matches.isEmpty()) emptyMap() else accountDao().getAll().associate { it.id to it.name }
     val choices = matches.map { tx ->
         val source = when (tx.source) {
@@ -103,7 +107,7 @@ data class PendingRefundTarget internal constructor(
 
 private suspend fun MonertiaDatabase.refundOptions(at: Long, onlyId: Long? = null): List<PendingRefundTarget> {
     val txs = transactionDao().getAll().filter { it.status == "POSTED" }
-    val refunded = txs.filter { it.refundOfTxId != null }.groupBy { it.refundOfTxId }
+    val refundsByOriginal = txs.filter { it.refundOfTxId != null }.groupBy { it.refundOfTxId }
     val cash = accountDao().getAll().filter { it.kind == "CASH" && it.currency == "CNY" && !it.archived }.associateBy { it.id }
     val legs = if (onlyId == null) transactionDao().getAllPostings() else transactionDao().postingsFor(onlyId)
     val accounts = legs.filter { it.role == "CASH_LEG" }.groupBy { it.txId }
@@ -113,9 +117,10 @@ private suspend fun MonertiaDatabase.refundOptions(at: Long, onlyId: Long? = nul
         val leg = accounts[tx.id]?.singleOrNull() ?: return@mapNotNull null
         val account = cash[leg.accountId] ?: return@mapNotNull null
         if (leg.amountCents != -tx.amountCents) return@mapNotNull null
-        val left = tx.amountCents - refunded[tx.id].orEmpty().sumOf { it.amountCents }
-        if (left !in 1..tx.amountCents) return@mapNotNull null
-        PendingRefundTarget(tx, account.id, account.name, left)
+        val refundedTotal = refundsByOriginal[tx.id].orEmpty().sumExactBigOf { it.amountCents }
+        val left = BigInteger.valueOf(tx.amountCents).subtract(refundedTotal)
+        if (left < BigInteger.ONE || left > BigInteger.valueOf(tx.amountCents)) return@mapNotNull null
+        PendingRefundTarget(tx, account.id, account.name, left.toLong())
     }
 }
 

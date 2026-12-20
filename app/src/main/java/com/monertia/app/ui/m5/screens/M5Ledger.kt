@@ -1,5 +1,7 @@
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import com.monertia.app.ui.m5.*
 import com.monertia.app.ui.m5.m13Hero
 import androidx.compose.runtime.mutableIntStateOf
@@ -257,7 +259,7 @@ fun M5LedgerScreen(state: DashboardState, repo: MonertiaRepository, scope: Corou
             .padding(horizontal = 18.dp).padding(top = 2.dp, bottom = 24.dp)) {
             Column(Modifier.fillMaxWidth().m13Hero().padding(horizontal = 20.dp).padding(top = if (compact) 14.dp else 18.dp, bottom = 12.dp)) {
                 Text("实际现金", color = c.heroInk, fontSize = 13.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-                val cash = state.budget?.cashCents ?: state.accountViews.filter { !it.archived && it.kind.name == "CASH" }.sumOf { it.balanceCents }
+                val cash = state.budget?.cashCents ?: state.accountViews.filter { !it.archived && it.kind.name == "CASH" }.sumExactOf { it.balanceCents }
                 M13Amount(M5Format.signedMoney(cash), Modifier.padding(top = 3.dp, bottom = if (compact) 10.dp else 16.dp), color = c.heroInk)
                 val period = if (month == null) "近七天" else "${month.monthValue}月"
                 val statShape = RoundedCornerShape(15.dp)
@@ -362,7 +364,7 @@ fun M5LedgerScreen(state: DashboardState, repo: MonertiaRepository, scope: Corou
                         }
                         Text(label, color = c.ink, fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold)
                         Text(M5Format.shortDate(day), color = c.sub, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        val spent = list.filter { it.status != TxStatus.REVERSED && (it.type == TxType.EXPENSE_CASH || it.type == TxType.EXPENSE_CREDIT) }.sumOf { it.amountCents }
+                        val spent = list.filter { it.status != TxStatus.REVERSED && (it.type == TxType.EXPENSE_CASH || it.type == TxType.EXPENSE_CREDIT) }.sumExactOf { it.amountCents }
                         Text("${list.size} 笔", color = c.sub, fontSize = 12.5.sp,
                             modifier = Modifier.semantics { contentDescription = "本组消费原额 ${M5Format.yuan(spent)}" })
                     }

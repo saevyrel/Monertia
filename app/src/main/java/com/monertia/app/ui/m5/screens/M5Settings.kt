@@ -278,9 +278,9 @@ fun M5SettingsScreen(state: DashboardState, repo: MonertiaRepository, scope: Cor
                     {
                         ui.sheet.show("通知与锁屏设置指引") { close ->
                             Column(Modifier.fillMaxWidth()) {
-            Text("让预算状态通知出现在锁屏", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("预算状态与财务变动通知", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "OriginOS / 常见 Android 可按下面几步检查；系统设置路径可能因机型与版本略有不同。",
+                                    "常见 Android 可按下面几步检查；系统设置路径可能因机型与版本略有不同。预算状态保留常驻通知，钱财变动另发普通通知。",
                                     color = c.sub, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -291,13 +291,14 @@ fun M5SettingsScreen(state: DashboardState, repo: MonertiaRepository, scope: Cor
                                 Spacer(Modifier.height(8.dp))
                                 Text("频道说明", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
-            "预算状态通知使用「预算状态」频道：默认重要度、静默、不振动、不弹出，锁屏可见性为「私密」。旧版低优先级频道会在升级或刷新后自动移除。",
+            "预算状态通知使用「预算状态」频道，负责常驻显示今日额度。财务变动使用「账务变动」普通通知频道，发生消费、收入、退款或还款时发送，可在锁屏查看并点按核对。旧版低优先级回执频道会在升级或刷新后自动移除。",
                                     color = c.sub, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp)
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Text("已知系统限制", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "• 锁屏由系统与桌面（OriginOS）决定：厂商可能覆盖应用内的「锁屏隐私」，或隐藏静默常驻通知；应用无法强制系统在锁屏显示，也不会伪造成功。\n" +
+                                    "• 锁屏由系统与桌面决定。OriginOS 已知可能只在锁屏区域隐藏前台服务的常驻通知，即使通知权限和频道正常；通知栏中的常驻状态仍会保留。这是厂商系统限制，应用无法强制改变锁屏呈现。\n" +
+                                        "• Monertia 会同时保留预算常驻通知，并在发生消费、收入、退款或还款时发送可清除的普通「账务变动」通知。常驻通知的锁屏卡片被隐藏时，普通通知仍是锁屏提醒的备用路径；其他 Android 系统也可能按自己的通知策略裁切。\n" +
                                         "• 未设置锁屏密码（滑动解锁）时，Android 会直接显示通知正文；「仅展示状态 / 完全隐藏」只在设置了 PIN/图案/密码的安全锁屏上生效。此时可开启「隐藏通知与组件金额」在所有位置隐藏金额。\n" +
                                         "• 频道被手动调低或关闭后，应用无法自动调回；可在「频道设置」中恢复为「默认」。\n" +
                                         "• 勿扰开启时，锁屏与通知栏都可能不显示；关闭勿扰或允许通知后再查看。",
@@ -340,10 +341,10 @@ fun M5SettingsScreen(state: DashboardState, repo: MonertiaRepository, scope: Cor
                                 }
                                 Spacer(Modifier.height(12.dp))
             Text("预算状态通知", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("「预算状态」常驻通知实时显示今天还能花、已花与参考额度，随主题调整强调色、原位刷新、不发声、不振动、不弹出；点按直达今天。自动记账回执与待确认通知点按可直达交易或收件箱。", color = c.sub, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("「预算状态」常驻通知实时显示今天还能花、已花与参考额度，随主题调整强调色、原位刷新。发生消费、收入、退款或还款时，另发普通「账务变动」通知，点按可直达交易核对；待确认通知点按可直达收件箱。", color = c.sub, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
                                 Spacer(Modifier.height(12.dp))
                                 Text("锁屏", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("锁屏由系统展示通知，隐私档位在「锁屏隐私」设置；系统锁屏壁纸、字体与时钟无法由应用替换。勿扰开启、未设置锁屏密码或厂商锁屏开关都可能影响锁屏显示，可在设置页的「通知与锁屏」查看实时状态与系统设置入口。", color = c.sub, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
+                                Text("锁屏由系统展示通知，隐私档位在「锁屏隐私」设置。OriginOS 可能不显示常驻通知的锁屏卡片，这是系统限制；通知栏常驻状态仍保留，财务变动普通通知仍按系统通知权限显示。勿扰、锁屏密码与厂商锁屏开关也可能影响结果，可在「通知与锁屏」查看实时状态与系统设置入口。", color = c.sub, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
                                 Spacer(Modifier.height(14.dp))
                                 M5Button("知道了", onClick = close, kind = M5ButtonKind.SECONDARY)
                             }

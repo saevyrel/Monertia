@@ -331,6 +331,20 @@ object JdBillParser {
                 flushPendingRemain(null)
             }
 
+            // Monthly-payment overview pages place the repayment date on the line after
+            // the month amount. Attach it to the already emitted row for cross-checking.
+            val standaloneRepay = REPAY_DAY_LINE.matchEntire(line)
+            if (standaloneRepay != null) {
+                val dueDay = standaloneRepay.groupValues[2].toIntOrNull()
+                val last = entries.lastIndex
+                if (dueDay != null && dueDay in 1..31 && last >= 0 && entries[last].dueDay == null) {
+                    entries[last] = entries[last].copy(dueDay = dueDay)
+                    lastDueDay = dueDay
+                    recognized++
+                    continue
+                }
+            }
+
             // 0b) 真实京东“N月D日待还 (元)”标题行（值可能在下一行；后随“无需还款”时记为 0 月）
             val dueHeader = DUE_ROW_HEADER.matchEntire(line)
             if (dueHeader != null) {
@@ -451,7 +465,9 @@ object JdBillParser {
                         val b = bare.single()
                         val tailClean = NOISE.replace(rest.substring(b.endExclusive), "").isEmpty()
                         val valueYuan = b.cents / 100
-                        if (tailClean && (label.day != null || label.iso || valueYuan > 31 || (valueYuan == 0L && label.day == null))) b else null
+                        // 0 元也要保留为月份行。标签带日期时前面的分支已经覆盖，
+                        // 不再重复判断 day 是否为空。
+                        if (tailClean && (label.day != null || label.iso || valueYuan > 31 || valueYuan == 0L)) b else null
                     } else null
                 } else null
                 val token = qualifiedToken ?: bareAmount

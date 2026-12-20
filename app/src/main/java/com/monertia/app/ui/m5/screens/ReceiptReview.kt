@@ -43,7 +43,8 @@ internal class ReceiptForm(val original: ReceiptDraft) {
 @Composable
 internal fun ReceiptReview(
     form: ReceiptForm, state: DashboardState, repo: MonertiaRepository, ui: M5Ui, busy: Boolean,
-    setBusy: (Boolean) -> Unit, discard: () -> Unit, reselect: () -> Unit
+    setBusy: (Boolean) -> Unit, discard: () -> Unit, reselect: () -> Unit,
+    onComplete: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -118,7 +119,7 @@ internal fun ReceiptReview(
     }
     M13TaskFrame(header, ui, back, sheet = check != null && !finished, busy = busy || checking) {
         if (saved != null) {
-            M13Form("完成", ui.back, busy = busy, error = error) {
+            M13Form("完成", onComplete ?: ui.back, busy = busy, error = error) {
                 M13Fields {
                     M13Hint(when (status) {
                         TxStatus.REVERSED -> "已撤销 · $direction"

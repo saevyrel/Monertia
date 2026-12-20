@@ -2,6 +2,8 @@
 
 package com.monertia.app.ui.m5.screens
 
+import com.monertia.core.model.SafeMoneyMath.sumExactOf
+
 import com.monertia.app.ui.m5.*
 import com.monertia.app.data.*
 import com.monertia.app.data.db.RepaymentHeader
@@ -128,10 +130,10 @@ fun M5ProductScreen(
                 }
 
                 val productErrors = credit.errors.filter { it.startsWith(product.name) }.take(4)
-                val plansOutstanding = product.plans.filter { !it.voided }.sumOf { it.outstandingCents }
+                val plansOutstanding = product.plans.filter { !it.voided }.sumExactOf { it.outstandingCents }
                 val outstandingBills = product.bills.filter { it.outstandingCents > 0L && it.bill.status != CreditBillStatus.VOIDED }
                 val inWindowBills = outstandingBills.filter { it.inWindow || it.overdue }
-                val inWindowSum = inWindowBills.sumOf { it.outstandingCents }
+                val inWindowSum = inWindowBills.sumExactOf { it.outstandingCents }
                 val earliestDue = outstandingBills.minByOrNull { it.bill.dueDate }?.bill?.dueDate
                 val activeRepaymentTxIds = product.activeAllocations.map { it.txId }.distinct()
                 val sortedPlans = product.plans.sortedWith(
@@ -246,7 +248,7 @@ fun M5ProductScreen(
                     sortedPlans.forEach { plan -> ProductPlanRow(plan=plan,onClick={ openPlanDetail(plan.plan.id) }) }
                 }
                 if (product.activeAllocations.isNotEmpty()) {
-                    val allocated=product.activeAllocations.groupBy { it.kind }.mapValues { e -> e.value.sumOf { it.amountCents } }
+                    val allocated=product.activeAllocations.groupBy { it.kind }.mapValues { e -> e.value.sumExactOf { it.amountCents } }
                     M13Label("还款分配")
                     M13Group {
                         M13Fact("账单与期次",M5Format.yuan((allocated[RepaymentAllocationKind.BILL] ?: 0L) +
@@ -436,7 +438,7 @@ internal fun ProductBillDetailSheet(
         Spacer(Modifier.height(12.dp))
         M13Panel {
             related.entries.forEachIndexed { i,(tx,rows) ->
-                M13Fact("#$tx ${product.name}还款",M5Format.yuan(rows.sumOf { it.amountCents }),
+                M13Fact("#$tx ${product.name}还款",M5Format.yuan(rows.sumExactOf { it.amountCents }),
                     "还款 · ${M5Format.dateTimeShort(rows.maxOf { it.allocatedAt })}",first = i == 0) {
                     ui.go(M5Route.TxDetail(tx))
                 }
@@ -647,7 +649,7 @@ private fun ProductIssueBillSheet(productId: Long, repo: MonertiaRepository, sco
     var busy by remember { mutableStateOf(false) }
     val validSelected = items.filter { it.tx.id in selected }
     val validPeriods = periods.filter { it.period.id in selectedPeriods }
-    val selectedTotal = validSelected.sumOf { it.remainingCents } + validPeriods.sumOf { it.effectiveDueCents }
+    val selectedTotal = validSelected.sumExactOf { it.remainingCents } + validPeriods.sumExactOf { it.effectiveDueCents }
     val count = validSelected.size + validPeriods.size
     val stale = count != selected.size + selectedPeriods.size
     val issue = when {
@@ -717,10 +719,10 @@ private fun ProductIssueBillSheet(productId: Long, repo: MonertiaRepository, sco
 // ================================================================== repayment records (改分配 / 撤销)
 
 private fun repaymentBreakdown(rows: List<CreditRepaymentAllocation>): String {
-    val bill = rows.filter { it.kind == RepaymentAllocationKind.BILL }.sumOf { it.amountCents }
-    val period = rows.filter { it.kind == RepaymentAllocationKind.PERIOD }.sumOf { it.amountCents }
-    val unalloc = rows.filter { it.kind == RepaymentAllocationKind.UNALLOCATED }.sumOf { it.amountCents }
-    val extra = rows.filter { it.kind == RepaymentAllocationKind.EXTRA }.sumOf { it.amountCents }
+    val bill = rows.filter { it.kind == RepaymentAllocationKind.BILL }.sumExactOf { it.amountCents }
+    val period = rows.filter { it.kind == RepaymentAllocationKind.PERIOD }.sumExactOf { it.amountCents }
+    val unalloc = rows.filter { it.kind == RepaymentAllocationKind.UNALLOCATED }.sumExactOf { it.amountCents }
+    val extra = rows.filter { it.kind == RepaymentAllocationKind.EXTRA }.sumExactOf { it.amountCents }
     return buildList {
         if (bill > 0L) add("已还账单 ${M5Format.yuan(bill)}")
         if (period > 0L) add("已还期次 ${M5Format.yuan(period)}")
@@ -789,8 +791,8 @@ internal fun ProductRepaymentSheet(productId: Long, repo: MonertiaRepository, sc
         for (header in headers.orEmpty()) {
             val txId = header.id
             val rows = allocations[txId] ?: continue
-            fun sum(kind: RepaymentAllocationKind) = rows.filter { it.kind == kind }.sumOf { it.amountCents }
-            val amount = rows.sumOf { it.amountCents }
+            fun sum(kind: RepaymentAllocationKind) = rows.filter { it.kind == kind }.sumExactOf { it.amountCents }
+            val amount = rows.sumExactOf { it.amountCents }
             val extra = sum(RepaymentAllocationKind.EXTRA)
             val payer = cashNames[header.cashAccountId]
             val stamp = M5Format.dateTimeShort(header.occurredAt)
@@ -843,7 +845,7 @@ private fun ProductReallocateSheet(
     val state by repo.dashboard.collectAsState()
     val product = state.credit?.products?.firstOrNull { it.accountId == productId }
     val rows = product?.activeAllocations?.filter { it.txId == txId }.orEmpty()
-    val amount = rows.sumOf { it.amountCents }
+    val amount = rows.sumExactOf { it.amountCents }
     fun back() { if (onCancel != null) onCancel() else close() }
     if (product == null || rows.isEmpty()) {
         Text("这笔还款已不存在或已撤销，无法改分配。", color = c.muted, fontSize = 13.sp)
@@ -907,7 +909,7 @@ private fun ProductReallocateSheet(
     val values = targets.map { target -> Money.parseYuan(allocValues[target.key].orEmpty().trim().ifEmpty { "0" }) }
     val limits = targets.map { target ->
         val initial = rows.filter { it.kind == target.kind && it.billId == target.billId && it.periodId == target.periodId }
-            .sumOf { it.amountCents }
+            .sumExactOf { it.amountCents }
         val remaining = when (target.kind) {
             RepaymentAllocationKind.BILL -> product.bills.firstOrNull { it.bill.id == target.billId }?.outstandingCents
             RepaymentAllocationKind.PERIOD -> product.periods.firstOrNull { it.period.id == target.periodId }
