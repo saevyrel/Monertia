@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  M7.2 notification small icon (status bar): white folded-wallet M silhouette, the same glyph shape as the
+  adaptive foreground (main stroke + fold flap merged). 24dp / 24 viewport; glyph is 88 x 75 design units,
+  scaled to ~20dp wide and centred (x 2..22, y 3.5..20.5) so it stays legible inside the status-bar icon slot.
+  Android tints small icons from their alpha channel, so the colour is plain white.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:translateX="0.25"
+        android:translateY="0.00"
+        android:scaleX="0.235"
+        android:scaleY="0.235">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M6 86V26Q6 14 18 14H29L52 38 40 56 27 43V75Z M32 86 68 21Q72 14 80 14H94V74Q94 77 91 79L73 89V46L51 86Z M32 86 54 46 66 59 51 86Z" />
+    </group>
+</vector>

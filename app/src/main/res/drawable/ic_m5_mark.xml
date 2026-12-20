@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Brand M mark used by in-app wordmarks and widget defaults: M6 folded-wallet silhouette (icon-BC.svg), with
+  the fold flap merged into one tintable glyph. Kept at the historical 100x100 viewport so existing tinted
+  M5Mark call sites (24dp) keep their size; the glyph bbox is x 6..94, y 14..89.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M6 86V26Q6 14 18 14H29L52 38 40 56 27 43V75Z M32 86 68 21Q72 14 80 14H94V74Q94 77 91 79L73 89V46L51 86Z M32 86 54 46 66 59 51 86Z" />
+</vector>

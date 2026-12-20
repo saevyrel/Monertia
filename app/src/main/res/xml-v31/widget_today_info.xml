@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M5 V3.2 4×2 "今日" widget. Data refreshes come from StatusService/data changes, prefs changes,
+     day rollover/boot and resize; the 30-minute period is only a fallback. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/m6_widget_today_picker_description"
+    android:initialLayout="@layout/widget_today"
+    android:maxResizeWidth="520dp"
+    android:maxResizeHeight="320dp"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="96dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

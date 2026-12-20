@@ -1,0 +1,12 @@
+Local Offline OCR Models & Runtime Notice
+
+1. PP-OCRv5 Mobile Models (det_v5.onnx, rec_v5.onnx, ppocrv5_dict.txt)
+   Source:
+   - https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+   - https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx
+   Copyright: PaddlePaddle Authors / Baidu, Inc.
+   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+2. ONNX Runtime Android (com.microsoft.onnxruntime:onnxruntime-android:1.22.0)
+   Copyright: Microsoft Corporation
+   License: MIT License (https://opensource.org/licenses/MIT)

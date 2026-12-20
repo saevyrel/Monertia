@@ -1,0 +1,40 @@
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Crash dumps & OS metadata
+hs_err_pid*.log
+replay_pid*.log
+.DS_Store
+Thumbs.db
+
+# Release binaries & signing keys (upload APKs via GitHub Releases)
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pepk
+keystore.properties
+release-signing.env
+
+# Local databases & backups (never commit user data)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.mnbackup
+
+# Internal workspace instructions & local build deliverables (attach APKs via GitHub Releases)
+AGENTS.md
+deliverables/
+

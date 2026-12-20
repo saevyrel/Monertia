@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- M5 V3.2 system surfaces: widget labels, descriptions, accessibility defaults -->
+    <string name="widget_today_label">Monertia 今日</string>
+    <string name="widget_runway_label">Monertia 预计可用</string>
+    <string name="widget_credit_label">Monertia 近期应还</string>
+    <string name="widget_today_placeholder_amount">今天还能花</string>
+
+    <!-- M5 0.6.1 native Live notification + lock screen (live agent). Prefix: m5_notif_ -->
+    <string name="m5_notif_channel_name">预算状态</string>
+    <string name="m5_notif_channel_description">锁屏与通知栏中的今日预算状态；静默更新，不发声、不振动、不弹出</string>
+
+    <!-- M6 0.6.1 native widgets (widgets agent). Prefix: m6_widget_ -->
+    <string name="m6_widget_today_picker_description">4×2 今日：今天还能花 / 今天已超出 / 今天已花、今日已花与参考额度、参考进度、剩 N 天；点按打开今日</string>
+    <string name="m6_widget_runway_picker_description">2×2 预计可用：预计可用天数与到期日；观察不足时显示观察进度；点按打开预计可用天数</string>
+    <string name="m6_widget_credit_picker_description">2×2 近期应还：近期应还金额与最近到期项；点按打开信用管理</string>
+    <string name="widget_credit_title">近期应还</string>
+    <string name="widget_runway_title">预计可用</string>
+    <string name="widget_currency">¥</string>
+    <string name="widget_empty">—</string>
+    <string name="widget_day_unit">天</string>
+</resources>

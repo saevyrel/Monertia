@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Monertia" parent="@style/MonertiaBase">
+        <item name="android:windowSplashScreenBackground">@color/m71_mid</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/m71_splash</item>
+    </style>
+</resources>

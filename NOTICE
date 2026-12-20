@@ -1,0 +1,35 @@
+Monertia
+Copyright (C) 2026 Saevyrel (https://github.com/saevyrel)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License version 3 only
+(SPDX-License-Identifier: GPL-3.0-only), as published by the Free
+Software Foundation. See LICENSE for the full text.
+
+Third-Party Components & Bundled Assets
+----------------------------------------
+
+1. PP-OCRv5 Mobile Models (app/src/main/assets/ocr/)
+   - det_v5.onnx (PaddlePaddle/PP-OCRv5_mobile_det_onnx)
+   - rec_v5.onnx (PaddlePaddle/PP-OCRv5_mobile_rec_onnx)
+   - ppocrv5_dict.txt (character dictionary)
+   Copyright: PaddlePaddle Authors / Baidu, Inc.
+   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+2. ONNX Runtime Android (com.microsoft.onnxruntime:onnxruntime-android:1.22.0)
+   Copyright: Microsoft Corporation
+   License: MIT License (https://opensource.org/licenses/MIT)
+
+3. AndroidX, Jetpack Compose, Room, Material, Kotlin & Kotlinx Coroutines
+   Copyright: The Android Open Source Project / JetBrains s.r.o. and contributors
+   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+For the full transitive dependency SPDX list (89 runtime artifacts),
+see THIRD_PARTY_LICENSES.md.
+
+Trademarks
+----------
+"Monertia" and the Monertia logo are trademarks / brand assets of Saevyrel
+and are NOT covered by the GPL-3.0-only source code license. See TRADEMARKS.md.
+WeChat and Alipay icons/names are trademarks of their respective owners and
+are used solely to identify billing sources.

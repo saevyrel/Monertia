@@ -1,0 +1,5 @@
+<resources>
+    <color name="m71_mid">#20372F</color>
+    <item type="drawable" name="m71_splash">@drawable/m71_dark</item>
+    <bool name="m71_light_bars">false</bool>
+</resources>

@@ -1,0 +1,37 @@
+import javax.xml.parsers.DocumentBuilderFactory
+
+// 读取完整 Debug Lint 报告。允许已审项消失，禁止新增或增加同类实例。
+def review = tasks.register('verifyLintReview') {
+    group = 'verification'
+    dependsOn 'lintDebug'
+    def report = layout.buildDirectory.file('reports/lint-results-debug.xml')
+    def ledger = file('lint-reviewed.tsv')
+    def module = projectDir.toPath()
+    inputs.files(report, ledger)
+    doLast {
+        def reviewed = ledger.readLines('UTF-8').findAll { it.trim() && !it.startsWith('#') }.collect {
+            def fields = it.split('\t', -1)
+            if (fields.size() != 5 || !fields[4].trim()) throw new GradleException("缺少 Lint 审查理由：$it")
+            fields.take(4).join('\t')
+        }
+        def factory = DocumentBuilderFactory.newInstance()
+        factory.setFeature('http://apache.org/xml/features/disallow-doctype-decl', true)
+        def root = factory.newDocumentBuilder().parse(report.get().asFile).documentElement
+        if (root.tagName != 'issues') throw new GradleException('Lint 报告格式错误')
+        def issues = root.getElementsByTagName('issue')
+        def pending = []
+        for (int n = 0; n < issues.length; n++) {
+            def item = issues.item(n)
+            def severity = item.getAttribute('severity')
+            if (severity == 'Information') continue
+            def location = item.getElementsByTagName('location').item(0)?.getAttribute('file')
+            def path = location ? module.relativize(module.resolve(location)).toString().replace('\\','/') : ''
+            def key = [item.getAttribute('id'), path, item.getAttribute('message'), item.getAttribute('errorLine1')]
+                .collect { it.trim().replaceAll(/\s+/, ' ') }.join('\t')
+            if (severity != 'Warning' || !reviewed.remove(key)) pending.add(key)
+        }
+        if (pending) throw new GradleException('存在未经审查的 Lint 问题：\n' + pending.join('\n'))
+        if (reviewed) logger.warn("有 " + reviewed.size() + " 条旧记录未命中，请复核并移除过期项。")
+    }
+}
+tasks.named('check') { dependsOn review }
