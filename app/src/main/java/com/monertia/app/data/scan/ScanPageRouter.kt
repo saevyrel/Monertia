@@ -48,7 +48,14 @@ internal object ScanPageRouter {
             // Meituan's "全部待还" overview often omits the product name. The paired labels
             // "待计入账单" + "分期待还" are stable in that layout and avoid guessing from a bare amount.
             if (has("美团月付","月付账单","月付分期") ||
-                has("待计入账单","分期待还")) add(ScanProductHint.MEITUAN)
+                has("待计入账单","分期待还") ||
+                // Meituan's installment detail pages may omit the product
+                // name. These labels occur together in its bill-level layout
+                // and distinguish it from a bare generic installment page.
+                has("账单分期详情") && has("关联账单","分期服务费","支付方式","分期计划") ||
+                // Its item-level detail uses the subsidy badge and a named
+                // installment item even when the header has no platform name.
+                has("国家贴息") && has("分期商品")) add(ScanProductHint.MEITUAN)
         }
         val hint = hints.singleOrNull()
         val platform = hint?.displayName ?: when {

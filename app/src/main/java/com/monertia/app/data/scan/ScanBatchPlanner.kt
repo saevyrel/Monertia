@@ -146,16 +146,36 @@ internal object ScanBatchPlanner {
             val first = bucket.first()
             val groupRole = role(first.route)
             val schedule = bucket.mapNotNull { page ->
-                page.schedule?.toSyntheticPage(page.pageIndex)
+                // The page route is classified from the full OCR text and is
+                // stronger evidence than the schedule parser's legacy default.
+                // The parser historically falls back to JD Baitiao for any
+                // month rows, which can mislabel a Huabei or Meituan page when
+                // the platform name is absent from the month table itself.
+                page.schedule
+                    ?.copy(productHint = page.route.hint ?: page.schedule.productHint)
+                    ?.toSyntheticPage(page.pageIndex)
             }.takeIf { it.isNotEmpty() }?.let { synthetic ->
                 ScheduleMerger.mergePages(synthetic, ScanParseOptions())
             }
+            // A generic month-table page can have no visible product name. The
+            // schedule parser still provides a conservative structured hint
+            // (currently the legacy Baitiao fallback). Keep that evidence on
+            // the group so the batch list and the selected review use the same
+            // product instead of showing "unknown" and then switching later.
+            val effectiveHint = first.route.hint ?: schedule?.productHint
+            val effectivePlatform = first.route.platform.ifBlank {
+                effectiveHint?.displayName.orEmpty()
+            }.ifBlank { "未知平台" }
+            val effectiveRoute = first.route.copy(
+                platform = effectivePlatform,
+                hint = effectiveHint
+            )
             ScanBatchGroup(
                 id = "group-${index + 1}",
                 role = groupRole,
-                platform = first.route.platform.ifBlank { "未知平台" },
+                platform = effectivePlatform,
                 pages = bucket.map { it.pageIndex },
-                route = first.route,
+                route = effectiveRoute,
                 schedule = schedule,
                 installment = first.route.installment
             )

@@ -268,9 +268,23 @@ object ScanProductMatcher {
     ): ScanProductMatch {
         val candidates = when (hint) {
             null -> emptyList()
-            else -> products.filter { p ->
-                p.productTypeKey.equals(hint.productTypeKey, ignoreCase = true) ||
-                    hint.nameKeywords.any { kw -> p.name.contains(kw) }
+            else -> {
+                // A stored profile type can be stale after a user renames or edits an
+                // account. An explicit product name is stronger evidence than that
+                // mutable type field, so prefer name matches whenever they exist.
+                val nameMatches = products.filter { p ->
+                    hint.nameKeywords.any { kw -> p.name.contains(kw, ignoreCase = true) }
+                }
+                if (nameMatches.isNotEmpty()) {
+                    nameMatches
+                } else {
+                    // Never silently map a product whose name clearly identifies a
+                    // different platform merely because its old type field matches.
+                    products.filter { p ->
+                        p.productTypeKey.equals(hint.productTypeKey, ignoreCase = true) &&
+                            !hasContradictoryPlatformName(p.name, hint)
+                    }
+                }
             }
         }
         val preferred = preferredId?.let { id -> products.firstOrNull { it.accountId == id } }
@@ -287,6 +301,15 @@ object ScanProductMatcher {
             ambiguous = ambiguous,
             exact = selected != null
         )
+    }
+
+    private fun hasContradictoryPlatformName(name: String, hint: ScanProductHint): Boolean {
+        val markers = when (hint) {
+            ScanProductHint.JD_BAITIAO -> listOf("花呗", "美团")
+            ScanProductHint.HUABEI -> listOf("白条", "京东", "美团")
+            ScanProductHint.MEITUAN -> listOf("花呗", "白条", "京东")
+        }
+        return markers.any { it in name }
     }
 }
 

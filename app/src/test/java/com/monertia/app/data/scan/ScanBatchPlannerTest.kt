@@ -61,6 +61,44 @@ class ScanBatchPlannerTest {
     }
 
     @Test
+    fun routePlatformHintOverridesParserDefaultInMonthlyGroup() {
+        // ScheduleMerger defaults a generic month table to JD Baitiao when the
+        // platform label is absent. The route has already classified this page
+        // as Huabei, so the group must preserve that stronger evidence.
+        val genericSchedule = schedule("未来账单\n2027年1月22日 ¥100.00")
+        assertEquals(ScanProductHint.JD_BAITIAO, genericSchedule.productHint)
+
+        val plan = ScanBatchPlanner.plan(
+            listOf(page(0, ScreenshotKind.SCHEDULE, "花呗", ScanProductHint.HUABEI, genericSchedule))
+        )
+
+        assertEquals(ScanProductHint.HUABEI, plan.groups.single().schedule?.productHint)
+    }
+
+    @Test
+    fun parserProductHintFillsBlankBatchPlatformForGenericMonthlyPage() {
+        // The real "全部待还账单" page can omit the product name. The parser
+        // supplies its conservative structured hint, and the batch list must
+        // show the same product that the review screen will use.
+        val genericSchedule = schedule(
+            "全部待还账单\n" +
+                "全部待还 ¥4773.92\n" +
+                "2026年12月22日 ¥0.00\n" +
+                "2027年1月22日 ¥274.87"
+        )
+        assertEquals(ScanProductHint.JD_BAITIAO, genericSchedule.productHint)
+
+        val plan = ScanBatchPlanner.plan(
+            listOf(page(0, ScreenshotKind.SCHEDULE, "", hint = null, schedule = genericSchedule))
+        )
+
+        val group = plan.groups.single()
+        assertEquals("京东白条", group.platform)
+        assertEquals("京东白条", group.route.platform)
+        assertEquals(ScanProductHint.JD_BAITIAO, group.route.hint)
+    }
+
+    @Test
     fun accountSummaryIsSeparateAndCannotBeImportedAsMonthlyBill() {
         val plan = ScanBatchPlanner.plan(
             listOf(page(0, ScreenshotKind.SUMMARY, "花呗", ScanProductHint.HUABEI))

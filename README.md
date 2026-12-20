@@ -22,8 +22,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/saevyrel/Monertia/releases/tag/v0.13.9">
-    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-v0.13.9-253369?style=for-the-badge&logo=github" alt="下载 v0.13.9" />
+  <a href="https://github.com/saevyrel/Monertia/releases/tag/v0.13.10">
+    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-v0.13.10-253369?style=for-the-badge&logo=github" alt="下载 v0.13.10" />
   </a>
 </p>
 
@@ -65,17 +65,17 @@
 - **常驻通知与锁屏提醒**：预算状态会一直保留在通知栏，方便随时查看。部分 OriginOS 版本不会把这类常驻通知放到锁屏卡片里，这是系统显示规则。发生消费、收入、退款或还款时，Monertia 会另外发送一条普通通知作为锁屏提醒，金额仍按隐私设置处理。
 - **三个桌面小组件**：把「今日」「预计可用」「近期应还」摆在桌面，不打开应用也能掌握近况。
 - **动态预算**：随剩余资金、天数、固定支出、应急金和还款实时重算每天的参考额度。
-- **账单与截图导入**：支持导入微信、支付宝账单，也支持用内置模型离线识别账单截图。多张截图会先按平台和账单类型整理，能识别美团月付“全部待还”页面中的月份、金额和还款日，并在确认前提示重复项和金额冲突。
+- **账单与截图导入**：支持导入微信、支付宝账单，也支持用内置模型离线识别账单截图。多张截图会先按平台和账单类型整理，能识别美团月付“全部待还”页面中的月份、金额和还款日，也能识别账单分期和商品分期页面。混合批次会先按平台和账单类型分组，并在确认前提示重复项、金额冲突和可能的包含关系。
 - **核对与加密备份**：提供账户对账、账本健康检查，以及可设口令的 `.mnbackup` 加密备份。
 
 ## 下载与安装
 
-统一通过 **[GitHub Releases · v0.13.9](https://github.com/saevyrel/Monertia/releases/tag/v0.13.9)** 获取正式签名 APK（支持 **Android 8.0 及以上**）。
+统一通过 **[GitHub Releases · v0.13.10](https://github.com/saevyrel/Monertia/releases/tag/v0.13.10)** 获取正式签名 APK（支持 **Android 8.0 及以上**）。
 
 | 安装包 | 怎么选 |
 | :--- | :--- |
-| `Monertia-0.13.9-arm64-release.apk` | **推荐**，适用于绝大多数现代 Android 手机（体积更小） |
-| `Monertia-0.13.9-universal-release.apk` | 兼容所有主流处理器架构（老机型或模拟器） |
+| `Monertia-0.13.10-arm64-release.apk` | **推荐**，适用于绝大多数现代 Android 手机（体积更小） |
+| `Monertia-0.13.10-universal-release.apk` | 兼容所有主流处理器架构（老机型或模拟器） |
 | `SHA256SUMS.txt` | SHA-256 文件校验清单 |
 
 <details>

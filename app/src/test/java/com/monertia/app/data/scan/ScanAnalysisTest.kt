@@ -768,6 +768,31 @@ class ScanAnalysisTest {
         assertFalse(none.ambiguous)
     }
 
+    @Test
+    fun `product name wins over stale profile type`() {
+        val staleProfiles = listOf(
+            ScanProductRef(10, "京东白条", "HUABEI", 10000L, 22),
+            ScanProductRef(11, "花呗", "CUSTOM", 20000L, 10)
+        )
+
+        val match = ScanProductMatcher.match(staleProfiles, ScanProductHint.HUABEI, null)
+
+        assertEquals(11L, match.selected?.accountId)
+        assertEquals(listOf(11L), match.candidates.map { it.accountId })
+        assertFalse(match.ambiguous)
+    }
+
+    @Test
+    fun `contradictory typed account is not silently selected`() {
+        val staleOnly = listOf(ScanProductRef(10, "京东白条", "HUABEI", 10000L, 22))
+
+        val match = ScanProductMatcher.match(staleOnly, ScanProductHint.HUABEI, null)
+
+        assertNull(match.selected)
+        assertTrue(match.candidates.isEmpty())
+        assertFalse(match.ambiguous)
+    }
+
     // ------------------------------------------------------------------ 预览：已一致/差异/校正/新增（M6.1）
 
     private fun fullVerification(existingDebt: Long? = 456005L): ScanVerification =

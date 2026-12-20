@@ -63,6 +63,35 @@ class ReceiptParsingTest {
         assertEquals(result.parsedTotalCents, result.monthSumCents)
     }
 
+    @Test fun meituanInstallmentLayoutsKeepPlatformHintWhenHeaderOmitsName() {
+        val bill = page("""
+            账单分期详情
+            剩余待还(元) 123.97
+            关联账单 7月账单分期还351.89元（2026年）
+            分期服务费 20.04 21.12
+            支付方式 账单分期
+            分期计划
+            1/2期已还清 61.99 还款日2026-09-03
+            2/2期 61.98 还款日2026-10-03
+        """.trimIndent())
+        assertEquals(ScreenshotKind.BILL_PLAN, bill.kind)
+        assertEquals(ScanProductHint.MEITUAN, bill.hint)
+
+        val item = page("""
+            交易分期明细详情
+            分期剩余应还(元) 60.81
+            国家贴息 已享利息减免0.36
+            分期商品 智谱
+            分期总额 121.71
+            含利息 3.71
+            分期时间 2026年9月8日 22:28:44
+            1/2期已结清 20.36 还款日2026-10-08
+            2/2期进行中 20.27 还款日2026-11-08
+        """.trimIndent())
+        assertEquals(ScreenshotKind.ITEM, item.kind)
+        assertEquals(ScanProductHint.MEITUAN, item.hint)
+    }
+
     @Test fun signedAmountAndNoYearAsMoney() {
         val receipt = requireNotNull(page("支付宝\n交易成功\n-12.40\n支付时间 2026-12-18 12:3000").receipt)
         assertFalse(receipt.income)
